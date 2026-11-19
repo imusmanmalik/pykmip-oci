@@ -140,21 +140,17 @@ YAML
   fi
   kubectl wait --for=condition=Ready "clusterissuer/$cluster_issuer" --timeout=60s
   pass "cert-manager $cert_manager_version and the ClusterIssuer $cluster_issuer are ready"
-
-  # The image is only in the kind node, so the chart must not use its published default.
-  (cd "$repo_dir" && ct install --config ct.yaml --all \
-    --helm-extra-set-args "--set=image.repository=$image_repository --set=image.tag=$image_tag")
-  pass "ct install"
-  echo "all checks passed"
-  exit 0
 fi
 
 kubectl delete namespace "$namespace" --ignore-not-found >/dev/null
 kubectl create namespace "$namespace" >/dev/null
-kubectl -n "$namespace" create secret generic "$tls_secret" \
-  --from-file "tls.crt=$run_dir/certs/tls.crt" \
-  --from-file "tls.key=$run_dir/certs/tls.key" \
-  --from-file "ca.crt=$run_dir/certs/ca.crt" >/dev/null
+if [ "$mode" != ct ]; then
+  kubectl -n "$namespace" create secret generic "$tls_secret" \
+    --from-file "tls.crt=$run_dir/certs/tls.crt" \
+    --from-file "tls.key=$run_dir/certs/tls.key" \
+    --from-file "ca.crt=$run_dir/certs/ca.crt" >/dev/null
+fi
+# The ClusterIssuer signs with the same CA, so these client certs work in every mode.
 kubectl -n "$namespace" create secret generic "$client_secret" \
   --from-file "ca.crt=$run_dir/certs/ca.crt" \
   --from-file "client.crt=$run_dir/certs/client.crt" \
@@ -170,7 +166,7 @@ if [ "$mode" = chart ]; then
     --set "image.repository=$image_repository" \
     --set "image.tag=$image_tag" \
     --set "tls.existingSecret=$tls_secret" >/dev/null
-else
+elif [ "$mode" = deploy ]; then
   mkdir "$run_dir/overlay"
   # kustomize takes a base only as a relative path.
   cat >"$run_dir/overlay/kustomization.yaml" <<YAML
@@ -186,6 +182,13 @@ images:
 YAML
   kubectl apply -k "$run_dir/overlay" >/dev/null
   kubectl -n "$namespace" rollout status "deployment/$name" --timeout=180s >/dev/null
+else
+  # The image is only in the kind node, so the chart must not use its published default.
+  # The release stays after ct for the client Job, and the cleanup deletes its namespace.
+  (cd "$repo_dir" && ct install --config ct.yaml --all --namespace "$namespace" --skip-clean-up \
+    --helm-extra-set-args "--set=image.repository=$image_repository --set=image.tag=$image_tag")
+  # ct picks a random release name, so the client finds the Service by its label.
+  host=$(kubectl -n "$namespace" get service -l "$pod_selector" -o jsonpath='{.items[0].metadata.name}').$namespace.svc
 fi
 pass "$mode install is ready"
 
@@ -310,6 +313,16 @@ if client_output=$(good_job round-trip); then
 else
   echo "$client_output" >&2
   fail "round trip with the client cert"
+fi
+
+# ct covers the chart install with the ci values. The refusal, restart and log checks run in chart mode.
+if [ "$mode" = ct ]; then
+  if [ "$failures" -ne 0 ]; then
+    echo "$failures check(s) failed" >&2
+    exit 1
+  fi
+  echo "all checks passed"
+  exit 0
 fi
 
 expect_refused refused-foreign-ca "client cert from a foreign CA" tls-alert TLSV1_ALERT_UNKNOWN_CA \
