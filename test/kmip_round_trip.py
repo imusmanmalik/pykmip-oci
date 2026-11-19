@@ -88,22 +88,24 @@ def round_trip(client, keep):
     return uid
 
 
-def expect_refused(client):
+def expect_refused(client, refusal):
     try:
         client.open()
         create_key(client)
-    except ConnectionRefusedError:
-        # No listener is a broken test setup, not a server that rejects the client.
-        raise
-    except (ssl.SSLError, ConnectionError) as error:
-        step("refused ok with %s, %s" % (type(error).__name__, error))
+    except ssl.SSLError as error:
+        # Only an alert that the server sent has _ALERT_ in the reason. A cert or key that
+        # does not load and a server cert that does not verify are client faults, so they raise.
+        if refusal != "tls-alert" or "_ALERT_" not in (error.reason or ""):
+            raise
+        reason = error.reason
     except KmipOperationFailure as error:
         # The server checks the clientAuth EKU after the handshake and answers with this reason.
-        if error.reason != enums.ResultReason.AUTHENTICATION_NOT_SUCCESSFUL:
+        if refusal != "kmip-auth" or error.reason != enums.ResultReason.AUTHENTICATION_NOT_SUCCESSFUL:
             raise
-        step("refused ok with %s" % error.reason.name)
+        reason = error.reason.name
     else:
         fail("the server accepted the client")
+    step("refused ok reason=%s" % reason)
 
 
 def main():
@@ -115,15 +117,10 @@ def main():
     parser.add_argument("--ca", required=True)
     parser.add_argument("--repeat", type=int, default=1)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--expect-refused", action="store_true")
+    mode.add_argument("--expect-refused", choices=["tls-alert", "kmip-auth"])
     mode.add_argument("--keep", action="store_true")
     mode.add_argument("--get-uid", metavar="UID")
     args = parser.parse_args()
-
-    # A missing file must fail here, because --expect-refused would count it as a refusal.
-    for path in (args.cert, args.key, args.ca):
-        if path is not None:
-            open(path).close()
 
     client = ProxyKmipClient(
         hostname=args.host,
@@ -136,7 +133,7 @@ def main():
     )
 
     if args.expect_refused:
-        expect_refused(client)
+        expect_refused(client, args.expect_refused)
         return
 
     with client:

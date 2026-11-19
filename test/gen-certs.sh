@@ -78,3 +78,5 @@ make_leaf foreign-ca foreign-client pykmip-foreign-client "extendedKeyUsage = cl
 make_leaf ca noeku-client pykmip-noeku-client
 
 cp "$work_dir/ca.crt" "$out_dir/ca.crt"
+# A test uses it to prove that the foreign client cert is valid under its own CA.
+cp "$work_dir/foreign-ca.crt" "$out_dir/foreign-ca.crt"

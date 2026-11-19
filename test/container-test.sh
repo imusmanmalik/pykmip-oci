@@ -51,6 +51,20 @@ cleanup() {
 trap cleanup EXIT
 
 bash "$test_dir/gen-certs.sh" "$run_dir/certs" "$server" localhost
+
+# A refusal proves nothing if the cert is broken, so each refused cert must be valid apart from its one fault.
+if ! openssl verify -CAfile "$run_dir/certs/foreign-ca.crt" "$run_dir/certs/foreign-client.crt" >/dev/null 2>&1 \
+  || openssl verify -CAfile "$run_dir/certs/ca.crt" "$run_dir/certs/foreign-client.crt" >/dev/null 2>&1; then
+  echo "FAIL foreign-client.crt must verify against its own CA only" >&2
+  exit 1
+fi
+if ! openssl verify -CAfile "$run_dir/certs/ca.crt" "$run_dir/certs/noeku-client.crt" >/dev/null 2>&1 \
+  || openssl x509 -in "$run_dir/certs/noeku-client.crt" -noout -text | grep -q 'Extended Key Usage'; then
+  echo "FAIL noeku-client.crt must verify against the server CA and have no EKU" >&2
+  exit 1
+fi
+pass "refusal certs are valid apart from the fault under test"
+
 mkdir "$run_dir/tls" "$run_dir/config"
 cp "$run_dir/certs/tls.crt" "$run_dir/certs/tls.key" "$run_dir/certs/ca.crt" "$run_dir/tls/"
 sed -e 's/@HOSTNAME@/0.0.0.0/' -e "s/@PORT@/$port/" -e 's/@LOGGING_LEVEL@/INFO/' \
@@ -86,6 +100,39 @@ server_log() {
   docker logs "$server" 2>&1
 }
 
+server_log_count() {
+  server_log | grep -c -F -- "$1" || true
+}
+
+# expect_refused <name> <refusal> <client-reason> <server-log-text> [client-arg]...
+# The client must get the reason from the server, and the server must log its own reason for this attempt.
+expect_refused() {
+  local name=$1 refusal=$2 want_reason=$3 log_text=$4
+  shift 4
+  local lines_before lines_after client_output got_reason
+  lines_before=$(server_log_count "$log_text")
+  if ! client_output=$(client "$@" --expect-refused "$refusal" 2>&1); then
+    echo "$client_output" >&2
+    fail "$name is not refused by the server"
+    return
+  fi
+  got_reason=$(sed -n 's/^refused ok reason=//p' <<<"$client_output")
+  if [ "$got_reason" != "$want_reason" ]; then
+    fail "$name, want client reason $want_reason, got '$got_reason'"
+    return
+  fi
+  # The session thread can log after the client has its answer.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    lines_after=$(server_log_count "$log_text")
+    if [ "$lines_after" -gt "$lines_before" ]; then
+      pass "$name is refused, client got $got_reason, server logged '${log_text# - }'"
+      return
+    fi
+    sleep 0.5
+  done
+  fail "$name, client got $got_reason, but the server did not log '$log_text'"
+}
+
 if docker run --rm --network "$network" --entrypoint "$venv_python" "$test_image" -c '
 import socket, sys, time
 deadline = time.monotonic() + 30
@@ -109,23 +156,16 @@ else
   fail "round trip with the client cert"
 fi
 
-if client --cert /certs/foreign-client.crt --key /certs/foreign-client.key --expect-refused; then
-  pass "client cert from a foreign CA is refused"
-else
-  fail "client cert from a foreign CA is not refused"
-fi
+expect_refused "client cert from a foreign CA" tls-alert TLSV1_ALERT_UNKNOWN_CA \
+  ' - ERROR - [SSL: CERTIFICATE_VERIFY_FAILED]' \
+  --cert /certs/foreign-client.crt --key /certs/foreign-client.key
 
-if client --cert /certs/noeku-client.crt --key /certs/noeku-client.key --expect-refused; then
-  pass "client cert without the clientAuth EKU is refused"
-else
-  fail "client cert without the clientAuth EKU is not refused"
-fi
+expect_refused "client cert without the clientAuth EKU" kmip-auth AUTHENTICATION_NOT_SUCCESSFUL \
+  ' - ERROR - The extended key usage extension is missing from the client certificate.' \
+  --cert /certs/noeku-client.crt --key /certs/noeku-client.key
 
-if client --expect-refused; then
-  pass "client without a cert is refused"
-else
-  fail "client without a cert is not refused"
-fi
+expect_refused "client without a cert" tls-alert SSLV3_ALERT_HANDSHAKE_FAILURE \
+  ' - ERROR - [SSL: PEER_DID_NOT_RETURN_A_CERTIFICATE]'
 
 log_bytes=$(server_log | wc -c)
 for _ in $(seq 1 40); do
