@@ -60,8 +60,9 @@ FROM ${RUNTIME_BASE}@${RUNTIME_DIGEST} AS runtime
 ARG RUNTIME_BASE
 ARG RUNTIME_DIGEST
 ARG PYKMIP_COMMIT
+ARG PYKMIP_VERSION
 # The release build sets both. The defaults mark a local build.
-ARG IMAGE_VERSION=0.11.0-dev
+ARG IMAGE_VERSION=${PYKMIP_VERSION}-dev
 ARG IMAGE_REVISION=unknown
 
 LABEL org.opencontainers.image.title="pykmip" \

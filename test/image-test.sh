@@ -7,6 +7,8 @@ if [ "$#" -ne 1 ]; then
 fi
 
 image=$1
+repo_dir=$(cd "$(dirname "$0")/.." && pwd)
+pykmip_version=$(sed -n 's/^ARG PYKMIP_VERSION=//p' "$repo_dir/Dockerfile")
 venv_python=/opt/pykmip/bin/python
 failures=0
 
@@ -55,7 +57,7 @@ for absent_binary in /bin/sh /bin/bash /usr/bin/apt; do
 done
 
 kmip_version=$(docker run --rm --entrypoint "$venv_python" "$image" -c 'import kmip; print(kmip.__version__)') || kmip_version="import failed"
-expect_equal "kmip version" "0.11.0" "$kmip_version"
+expect_equal "kmip version" "$pykmip_version" "$kmip_version"
 
 # The build tools must not ship, because they are not needed at run time.
 for absent_module in setuptools wheel pip; do
@@ -88,6 +90,14 @@ for required_label in \
 done
 
 expect_equal "label org.opencontainers.image.licenses" "Apache-2.0" "$(label org.opencontainers.image.licenses)"
+
+# A release build sets <upstream>-<revision>, and a local build gets <upstream>-dev from the Dockerfile default.
+image_version=$(label org.opencontainers.image.version)
+if [[ "$image_version" == "$pykmip_version-"* ]]; then
+  pass "label org.opencontainers.image.version $image_version starts with $pykmip_version-"
+else
+  fail "label org.opencontainers.image.version '$image_version' does not start with $pykmip_version-"
+fi
 
 # pyvenv.cfg holds the version of the build stage interpreter that created the venv.
 build_minor=$(docker run --rm --entrypoint "$venv_python" "$image" -c '
