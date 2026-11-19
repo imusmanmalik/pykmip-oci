@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 
 ARG BUILD_BASE=debian:trixie-slim
 ARG BUILD_DIGEST=sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
@@ -20,7 +20,12 @@ ARG PYKMIP_SHA256
 # The venv links to /usr/bin/python3, the same interpreter path that distroless has.
 # The Debian release and Python minor version must match the runtime base.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3=3.13.5-1 python3-venv=3.13.5-1 \
+ && apt-get install -y --no-install-recommends \
+      python3=3.13.5-1 \
+      python3-venv=3.13.5-1 \
+      python3.13=3.13.5-2+deb13u5 \
+      python3.13-venv=3.13.5-2+deb13u5 \
+      libpython3.13-stdlib=3.13.5-2+deb13u5 \
  && rm -rf /var/lib/apt/lists/* \
  && /usr/bin/python3 -m venv /opt/pykmip
 
