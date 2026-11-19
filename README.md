@@ -1,7 +1,6 @@
 # pykmip-oci
 
 [![Lint](https://github.com/imusmanmalik/pykmip-oci/actions/workflows/lint.yml/badge.svg)](https://github.com/imusmanmalik/pykmip-oci/actions/workflows/lint.yml)
-[![Test](https://github.com/imusmanmalik/pykmip-oci/actions/workflows/test.yml/badge.svg)](https://github.com/imusmanmalik/pykmip-oci/actions/workflows/test.yml)
 [![Release](https://github.com/imusmanmalik/pykmip-oci/actions/workflows/release.yml/badge.svg)](https://github.com/imusmanmalik/pykmip-oci/actions/workflows/release.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/imusmanmalik/pykmip-oci/badge)](https://scorecard.dev/viewer/?uri=github.com/imusmanmalik/pykmip-oci)
 [![License](https://img.shields.io/github/license/imusmanmalik/pykmip-oci)](LICENSE)
@@ -179,7 +178,7 @@ A made-up timeline shows how the numbers move.
 
 A merge to `main` releases only when `Chart.yaml`, the Dockerfile, a lock file or `entrypoint.py` changed, and only the versions the registry does not have yet. A published tag never moves.
 
-Renovate holds an update for 3 days after its release. Security updates skip that hold, but the weekly lock refresh has no release dates to check, so the Renovate workflow sets `UV_EXCLUDE_NEWER` to 3 days for every uv run. That means a Python security fix younger than 3 days fails to lock. Wait for it, or regenerate the lock by hand with the uv command in its header and run `bash hack/bump-version.sh` in the same PR. Keep that header line exactly as uv wrote it, because Renovate reads the command from it.
+Renovate holds an update for 3 days after its release. A security update skips that hold, because the Renovate default for `vulnerabilityAlerts` sets `minimumReleaseAge` to null, and the OSV alerts use that config. The weekly lock refresh has no release dates to check, so the Renovate workflow sets `UV_EXCLUDE_NEWER` to 3 days for every uv run, and the refresh still waits 3 days. The same variable reaches the uv run of a security PR. So a Python security fix younger than 3 days fails to lock. Wait for it, or regenerate the lock by hand with the uv command in its header and run `bash hack/bump-version.sh` in the same PR. Keep that header line exactly as uv wrote it, because Renovate reads the command from it.
 
 The image dependency branch and the weekly lock refresh both automerge, and each one bumps the revision. So one Renovate cycle can ship two releases, for example `0.11.0-3` and `0.11.0-4` on the same day.
 
@@ -189,7 +188,7 @@ If a release run fails after a push, use "Re-run failed jobs" on that run. For t
 
 These settings live in GitHub, not in the repo.
 
-- Add the Actions secret `RENOVATE_TOKEN`. It must be a personal access token, because a merge made with `GITHUB_TOKEN` does not start the release workflow. A fine-grained token for this repo needs read and write on Contents, Pull requests, Issues, Workflows and Commit statuses, plus read on Metadata.
+- Add the Actions secret `RENOVATE_TOKEN`. It must be a personal access token, because a merge made with `GITHUB_TOKEN` does not start the release workflow. The [Renovate GitHub platform docs](https://docs.renovatebot.com/modules/platform/github/) list the permissions of a fine-grained token. They are read and write on Commit statuses, Contents, Issues, Pull requests and Workflows, plus read on Dependabot alerts. The Members permission in that list applies only to an organization.
 - Turn on "Allow auto-merge" in the repo settings, because Renovate uses GitHub auto-merge.
 - Protect `main` with the required status checks `Lint`, `Test (amd64)` and `Test (arm64)`. Require signed commits and linear history, and block force pushes. Renovate commits through the API, so GitHub signs them.
 - After the first release, set the GHCR packages `pykmip` and `charts/pykmip` to public. GHCR creates them private, and the dry-run packages can stay that way.

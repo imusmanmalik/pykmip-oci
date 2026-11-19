@@ -6,7 +6,7 @@ For anything bigger than a small fix, open an issue first, so we can agree on th
 
 ## Commits
 
-Commit messages follow Conventional Commits with the prefixes `feat:`, `fix:`, `chore:`, `docs:`, `test:` and `ci:`. Keep the subject under 50 characters, in the imperative and lowercase after the prefix, with no trailing period. Add a body only when the diff does not show why the change is needed.
+Commit messages follow Conventional Commits with the prefixes `feat:`, `fix:`, `chore:`, `refactor:`, `docs:`, `test:` and `ci:`. Keep the subject under 50 characters, in the imperative and lowercase after the prefix, with no trailing period. Add a body only when the diff does not show why the change is needed.
 
 ```text
 fix: keep pvc on helm uninstall
@@ -68,7 +68,7 @@ uv pip compile --universal --generate-hashes --python-version=3.13 build-require
 
 Leave the header lines exactly as uv writes them. Renovate reads the command from the header to refresh the lock, and a changed header breaks that refresh. Then run `bash hack/bump-version.sh`, because a new lock is a new image.
 
-Renovate refreshes the locks weekly with a 3 day hold on new releases. To take a security fix that is younger than that, run the commands above by hand in a PR.
+Renovate refreshes the locks weekly, and `UV_EXCLUDE_NEWER` in the Renovate workflow keeps every uv run 3 days behind new releases. A security PR skips the Renovate hold, but its uv run gets the same variable. So a Python security fix younger than 3 days fails to lock. To take it sooner, run the commands above by hand in a PR, together with `bash hack/bump-version.sh`.
 
 ## Upstream PyKMIP updates
 
