@@ -65,10 +65,13 @@ LABEL org.opencontainers.image.title="pykmip" \
       io.github.imusmanmalik.pykmip.upstream.commit="${PYKMIP_COMMIT}"
 
 COPY --from=build /opt/pykmip /opt/pykmip
+COPY entrypoint.py /opt/pykmip/entrypoint.py
 COPY --from=build --chown=65532:65532 /var/lib/pykmip /var/lib/pykmip
 COPY --from=build --chown=65532:65532 /etc/pykmip /etc/pykmip
 
 USER 65532:65532
 EXPOSE 5696
-ENTRYPOINT ["/opt/pykmip/bin/pykmip-server"]
-CMD ["-f", "/etc/pykmip/server.conf", "-l", "/dev/stdout"]
+# -I keeps the working directory and user site packages off sys.path.
+ENTRYPOINT ["/opt/pykmip/bin/python", "-I", "/opt/pykmip/entrypoint.py"]
+# The upstream file log needs a writable /tmp. It rotates at 1 MB and keeps 5 old files.
+CMD ["-f", "/etc/pykmip/server.conf", "-l", "/tmp/pykmip/server.log"]

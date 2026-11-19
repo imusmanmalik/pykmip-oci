@@ -43,8 +43,8 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
 fi
 
 expect_equal "user" "65532:65532" "$(inspect '{{ .Config.User }}')"
-expect_equal "entrypoint" '["/opt/pykmip/bin/pykmip-server"]' "$(inspect '{{ json .Config.Entrypoint }}')"
-expect_equal "cmd" '["-f","/etc/pykmip/server.conf","-l","/dev/stdout"]' "$(inspect '{{ json .Config.Cmd }}')"
+expect_equal "entrypoint" '["/opt/pykmip/bin/python","-I","/opt/pykmip/entrypoint.py"]' "$(inspect '{{ json .Config.Entrypoint }}')"
+expect_equal "cmd" '["-f","/etc/pykmip/server.conf","-l","/tmp/pykmip/server.log"]' "$(inspect '{{ json .Config.Cmd }}')"
 
 for absent_binary in /bin/sh /bin/bash /usr/bin/apt; do
   if docker run --rm --entrypoint "$absent_binary" "$image" >/dev/null 2>&1; then
@@ -56,6 +56,14 @@ done
 
 kmip_version=$(docker run --rm --entrypoint "$venv_python" "$image" -c 'import kmip; print(kmip.__version__)') || kmip_version="import failed"
 expect_equal "kmip version" "0.11.0" "$kmip_version"
+
+# The build tools must not ship, because they are not needed at run time.
+for absent_module in setuptools wheel pip; do
+  module_state=$(docker run --rm --entrypoint "$venv_python" "$image" -c '
+import importlib.util, sys
+print("absent" if importlib.util.find_spec(sys.argv[1]) is None else "present")' "$absent_module") || module_state="run failed"
+  expect_equal "python module $absent_module is absent" "absent" "$module_state"
+done
 
 for required_label in \
   org.opencontainers.image.source \
