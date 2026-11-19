@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in the image, the chart, the manifests or the workflows does not work.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repo packages the PyKMIP server and does not change its source. A bug in the KMIP server itself belongs upstream in OpenKMIP/PyKMIP. Report a security problem through private vulnerability reporting, as SECURITY.md says, and not here.
+  - type: dropdown
+    id: artifact
+    attributes:
+      label: Artifact
+      description: Which part of the packaging has the bug?
+      options:
+        - Image
+        - Helm chart
+        - deploy/ manifests
+        - Workflows or release
+        - Docs
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The image tag or digest, and the chart version if you use the chart.
+      placeholder: image 0.11.0-1, chart 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Docker or Kubernetes version, the CPU architecture, and the CNI or storage class if they matter.
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The commands and the values or server.conf you used. Leave out keys and certificates.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The output of docker logs or kubectl logs around the failure.
+      render: text
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: The bug is in the packaging, not in the upstream PyKMIP server.
+          required: true

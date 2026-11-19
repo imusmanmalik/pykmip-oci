@@ -1,0 +1,41 @@
+name: Feature request
+description: A change to the image, the chart, the manifests or the workflows.
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repo is for test and lab use, so HA, HSM support and other production features are out of scope. A new server feature belongs upstream in OpenKMIP/PyKMIP.
+  - type: dropdown
+    id: artifact
+    attributes:
+      label: Artifact
+      description: Which part of the packaging would change?
+      options:
+        - Image
+        - Helm chart
+        - deploy/ manifests
+        - Workflows or release
+        - Docs
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The change you have in mind, for example a new chart value and its default.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Workarounds you tried, such as server.extraConfig or a kustomize patch.
