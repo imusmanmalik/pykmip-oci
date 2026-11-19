@@ -32,9 +32,11 @@ It writes `ca.crt`, `tls.crt`, `tls.key`, `client.crt` and `client.key` to `test
 
 ## Quick start with docker
 
-The server reads `/etc/pykmip/server.conf` and the three files in `/etc/pykmip/tls`. UID 65532 must be able to read them through the bind mount.
+The server reads `/etc/pykmip/server.conf` and the three files in `/etc/pykmip/tls`. UID 65532 must be able to read them through the bind mount. Set `PYKMIP_IMAGE_TAG` to the image tag in the notes of the [latest GitHub Release](https://github.com/imusmanmalik/pykmip-oci/releases/latest).
 
 ```sh
+PYKMIP_IMAGE_TAG=0.11.0-1
+
 mkdir -p test/certs/tls
 cp test/certs/tls.crt test/certs/tls.key test/certs/ca.crt test/certs/tls/
 cat >test/certs/server.conf <<'EOF'
@@ -57,22 +59,24 @@ docker run -d --name pykmip -p 5696:5696 \
   --cap-drop ALL --security-opt no-new-privileges \
   -v "$PWD/test/certs/server.conf:/etc/pykmip/server.conf:ro" \
   -v "$PWD/test/certs/tls:/etc/pykmip/tls:ro" \
-  ghcr.io/imusmanmalik/pykmip:0.11.0-1
+  "ghcr.io/imusmanmalik/pykmip:$PYKMIP_IMAGE_TAG"
 ```
 
 The tmpfs on `/var/lib/pykmip` loses the keys when the container stops. Swap it for `-v pykmip-data:/var/lib/pykmip` to keep them in a named volume.
 
 ## Quick start with helm
 
-Create the TLS Secret with the keys `tls.crt`, `tls.key` and `ca.crt`, then install the chart.
+Create the TLS Secret with the keys `tls.crt`, `tls.key` and `ca.crt`, then install the chart. Set `CHART_VERSION` to the chart version in the notes of the [latest GitHub Release](https://github.com/imusmanmalik/pykmip-oci/releases/latest).
 
 ```sh
+CHART_VERSION=0.1.0
+
 kubectl create namespace pykmip
 kubectl -n pykmip create secret generic pykmip-tls \
   --from-file tls.crt=test/certs/tls.crt \
   --from-file tls.key=test/certs/tls.key \
   --from-file ca.crt=test/certs/ca.crt
-helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip --version 0.1.0 \
+helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip --version "$CHART_VERSION" \
   --namespace pykmip \
   --set tls.existingSecret=pykmip-tls
 ```
@@ -80,7 +84,9 @@ helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip --version 0.1.0 \
 With cert-manager, the chart makes the server certificate itself. The issuer must write `ca.crt` into the Secret, as the CA issuer does, and your client certificates must come from the same CA.
 
 ```sh
-helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip --version 0.1.0 \
+CHART_VERSION=0.1.0
+
+helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip --version "$CHART_VERSION" \
   --namespace pykmip \
   --set tls.certManager.enabled=true \
   --set tls.certManager.issuerRef.name=my-ca-issuer
@@ -100,7 +106,7 @@ The NetworkPolicy is off. Uncomment `networkpolicy.yaml` in `deploy/kustomizatio
 
 ## Connect a client
 
-Clients speak KMIP over mutual TLS on port 5696. In the cluster, the address is `pykmip.pykmip.svc`. For a quick look from your machine, `kubectl -n pykmip port-forward svc/pykmip 5696` works with the `localhost` SAN from above. A short client with PyKMIP (`pip install pykmip==0.11.0`), run from the repo root against the docker or port-forward setup, looks like this.
+Clients speak KMIP over mutual TLS on port 5696. In the cluster, the address is `pykmip.pykmip.svc`. For a quick look from your machine, `kubectl -n pykmip port-forward svc/pykmip 5696` works with the `localhost` SAN from above. Install the PyKMIP version of the image tag, which is the part before the dash. For the image `0.11.0-1` that is `pip install pykmip==0.11.0`. A short client, run from the repo root against the docker or port-forward setup, looks like this.
 
 ```python
 import os
@@ -133,14 +139,17 @@ The readiness and liveness probes look for a socket listening on port 5696 in `/
 
 ## Verify a release
 
-The GitHub Release notes list the image digest and the chart digest. Both are signed by the release workflow on `main`.
+The GitHub Release notes list the image digest and the chart digest. Both are signed by the release workflow on `main`. The image digest is the digest of the multi-arch index, and that is the digest to verify, because the per-platform manifests have no signature of their own. The release signs with cosign v3, so verify with cosign v3 or later. Set the two variables from the release notes.
 
 ```sh
-cosign verify ghcr.io/imusmanmalik/pykmip@<digest> \
+IMAGE_DIGEST="sha256:<image index digest from the release notes>"
+CHART_DIGEST="sha256:<chart digest from the release notes>"
+
+cosign verify "ghcr.io/imusmanmalik/pykmip@$IMAGE_DIGEST" \
   --certificate-identity https://github.com/imusmanmalik/pykmip-oci/.github/workflows/release.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
-cosign verify ghcr.io/imusmanmalik/charts/pykmip@<digest> \
+cosign verify "ghcr.io/imusmanmalik/charts/pykmip@$CHART_DIGEST" \
   --certificate-identity https://github.com/imusmanmalik/pykmip-oci/.github/workflows/release.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -148,14 +157,14 @@ cosign verify ghcr.io/imusmanmalik/charts/pykmip@<digest> \
 The image also has SLSA build provenance from the same workflow.
 
 ```sh
-gh attestation verify oci://ghcr.io/imusmanmalik/pykmip@<digest> \
+gh attestation verify "oci://ghcr.io/imusmanmalik/pykmip@$IMAGE_DIGEST" \
   --repo imusmanmalik/pykmip-oci \
   --cert-identity https://github.com/imusmanmalik/pykmip-oci/.github/workflows/release.yml@refs/heads/main \
   --cert-oidc-issuer https://token.actions.githubusercontent.com \
   --predicate-type https://slsa.dev/provenance/v1
 ```
 
-To pin the chart to the image you checked, install with `--set image.digest=<digest>`.
+To pin the chart to the image you checked, install with `--set image.digest="$IMAGE_DIGEST"`.
 
 ## Versioning
 
@@ -164,7 +173,8 @@ The image tag is `<upstream version>-<packaging revision>`, starting at `0.11.0-
 | Change | Image tag | Chart version | Who bumps |
 |---|---|---|---|
 | Base image digest, apt pin or Python lock | revision + 1, `0.11.0-1` -> `0.11.0-2` | patch, `0.1.0` -> `0.1.1` | Renovate "image dependencies" PR, which runs `bash hack/bump-version.sh` and automerges |
-| GitHub Actions, BuildKit, kind node or cert-manager pin | unchanged | unchanged | Renovate "ci dependencies" PR, automerge with no bump |
+| GitHub Actions, BuildKit, Renovate image, Dockerfile frontend or cert-manager pin | unchanged | unchanged | Renovate "ci dependencies" PR, automerge with no bump |
+| kind node image digest or patch | unchanged | unchanged | Renovate "kind node image" PR, merged by hand together with `KIND_VERSION` in `.github/workflows/test.yml` |
 | Upstream PyKMIP release | new upstream, revision 1, `0.11.0-2` -> `0.12.0-1` | minor, `0.2.0` -> `0.3.0` | Renovate PR with the bump script, merged by hand after review |
 | Chart-only change | unchanged | patch or minor by hand | Human PR that edits `version` in `Chart.yaml` |
 | Hand change to the Dockerfile or `entrypoint.py` | revision + 1 | patch | Human PR that runs `bash hack/bump-version.sh` |
@@ -176,21 +186,26 @@ A made-up timeline shows how the numbers move.
 - Day 10. A new chart value lands by hand as chart `0.2.0`, still on image `0.11.0-2`.
 - Day 30. PyKMIP tags `v0.12.0`. Renovate opens a PR with image `0.12.0-1` and chart `0.3.0`, and the owner merges it after a look.
 
-A merge to `main` releases only when `Chart.yaml`, the Dockerfile, a lock file or `entrypoint.py` changed, and only the versions the registry does not have yet. A published tag never moves.
-
 Renovate holds an update for 3 days after its release. A security update skips that hold, because the Renovate default for `vulnerabilityAlerts` sets `minimumReleaseAge` to null, and the OSV alerts use that config. The weekly lock refresh has no release dates to check, so the Renovate workflow sets `UV_EXCLUDE_NEWER` to 3 days for every uv run, and the refresh still waits 3 days. The same variable reaches the uv run of a security PR. So a Python security fix younger than 3 days fails to lock. Wait for it, or regenerate the lock by hand with the uv command in its header and run `bash hack/bump-version.sh` in the same PR. Keep that header line exactly as uv wrote it, because Renovate reads the command from it.
 
-The image dependency branch and the weekly lock refresh both automerge, and each one bumps the revision. So one Renovate cycle can ship two releases, for example `0.11.0-3` and `0.11.0-4` on the same day.
+The image dependency branch and the weekly lock refresh both automerge, and both bump the revision from the same base. If both merged as they are, the second would carry the same bump as the first, and the release workflow would find its versions published and ship nothing. Branch protection requires a branch to be up to date before it merges, so GitHub holds the second PR after the first merge. Renovate then rebases it, and the rebase runs the bump again on the new `main`. So the two branches ship two releases, for example `0.11.0-3` and then `0.11.0-4`.
 
-If a release run fails after a push, use "Re-run failed jobs" on that run. For the image job that works for one day, while the digest artifacts last. After that, the next run stops with an error that names the unsigned or unattested artifact, and the fix is a new packaging revision with `bash hack/bump-version.sh` in a PR. If that error follows a network or registry failure, re-run instead of bumping. Two failures leave no error for a later run to find, so only a re-run repairs them. One is a failure between the provenance and the SBOM attestations. The other is a failed publish job, which leaves the git tags and the GitHub Release missing. The header comment of `.github/workflows/release.yml` explains each case.
+## Release and recovery
+
+The release workflow publishes the image tag from `appVersion` and the chart version from `charts/pykmip/Chart.yaml`, each only when the registry does not have it yet. A merge to `main` starts it only when `Chart.yaml`, the Dockerfile, a lock file or `entrypoint.py` changed. A run on versions that are published and complete does nothing. A published tag never moves and is never signed later. The cosign identity is `.github/workflows/release.yml` at `refs/heads/main`, so a release from any other ref fails.
+
+If a release run fails after a push, use "Re-run failed jobs" on that run. For the image job that works for one day, because the `digest-*` artifacts are kept for one day. After that, the versions job of the next run stops with an error on an image with no signature or no provenance, or on a chart with no signature. The fix is a new packaging revision with `bash hack/bump-version.sh` in a PR, so a fresh build releases. If that error follows a network or registry failure, re-run instead of bumping.
+
+Two failures leave no error for a later run to find, so only a re-run repairs them. One is a failure between the provenance and the SBOM attestations. The other is a failure in the publish job after both artifacts are complete, which leaves the git tags and the GitHub Release missing.
 
 ## Owner setup
 
 These settings live in GitHub, not in the repo.
 
-- Add the Actions secret `RENOVATE_TOKEN`. It must be a personal access token, because a merge made with `GITHUB_TOKEN` does not start the release workflow. The [Renovate GitHub platform docs](https://docs.renovatebot.com/modules/platform/github/) list the permissions of a fine-grained token. They are read and write on Commit statuses, Contents, Issues, Pull requests and Workflows, plus read on Dependabot alerts. The Members permission in that list applies only to an organization.
+- Add the Actions secret `RENOVATE_TOKEN`. It must be a fine-grained personal access token with repository access limited to this one repo, because a merge made with `GITHUB_TOKEN` does not start the release workflow. A token limited to one repo cannot touch the other repos of the account. The [Renovate GitHub platform docs](https://docs.renovatebot.com/modules/platform/github/) list the permissions of a fine-grained token. They are read and write on Commit statuses, Contents, Issues, Pull requests and Workflows, plus read on Dependabot alerts. The Members permission in that list applies only to an organization.
 - Turn on "Allow auto-merge" in the repo settings, because Renovate uses GitHub auto-merge.
-- Protect `main` with the required status checks `Lint`, `Test (amd64)` and `Test (arm64)`. Require signed commits and linear history, and block force pushes. Renovate commits through the API, so GitHub signs them.
+- Protect `main` with the required status checks `Lint`, `Test (amd64)` and `Test (arm64)`, and turn on "Require branches to be up to date before merging". Then GitHub holds the second of two automerge PRs until Renovate rebases it with a fresh bump. Require signed commits and linear history, and block force pushes. Renovate commits through the API, so GitHub signs them.
+- Turn on "Do not allow bypassing the above settings" in the same branch protection rule. Without it, the owner token can merge past the required checks.
 - After the first release, set the GHCR packages `pykmip` and `charts/pykmip` to public. GHCR creates them private, and the dry-run packages can stay that way.
 - Turn on private vulnerability reporting under the repo's code security settings, so [SECURITY.md](SECURITY.md) works.
 

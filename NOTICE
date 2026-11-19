@@ -1,15 +1,12 @@
 pykmip-oci
 
-This project packages PyKMIP as a container image, a Helm chart and
-Kubernetes manifests. It does not change the PyKMIP source.
+This project packages PyKMIP as a container image, a Helm chart and Kubernetes manifests. It does not change the PyKMIP source.
 
 PyKMIP
 https://github.com/OpenKMIP/PyKMIP
 Copyright (c) 2014-2019 The Johns Hopkins University/Applied Physics Laboratory
 Licensed under the Apache License, Version 2.0.
 
-The upstream LICENSE.txt holds the license text without a copyright line.
-The copyright line above comes from the upstream source file headers.
+The upstream LICENSE.txt holds the license text without a copyright line. The copyright line above comes from the upstream source file headers.
 
-This project is not affiliated with, endorsed by or sponsored by OpenKMIP
-or the PyKMIP authors.
+This project is not affiliated with, endorsed by or sponsored by OpenKMIP or the PyKMIP authors.
