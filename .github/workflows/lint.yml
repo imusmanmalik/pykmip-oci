@@ -39,6 +39,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -144,4 +145,11 @@ jobs:
       - name: Check that the chart README is current
         run: |
           helm-docs --chart-search-root charts
-          git diff --exit-code -- charts
+          # git status lists new files too, and git diff does not.
+          drift=$(git status --porcelain -- charts)
+          if [ -n "$drift" ]; then
+            echo "$drift"
+            git diff -- charts
+            echo "::error::helm-docs changed the files above, so run it and commit the result"
+            exit 1
+          fi
