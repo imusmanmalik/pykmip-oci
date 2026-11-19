@@ -21,6 +21,7 @@
   "platformAutomerge": true,
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "osvVulnerabilityAlerts": true,
   "labels": [
     "dependencies"
   ],
@@ -90,7 +91,7 @@
       }
     },
     {
-      "description": "The weekly lock refresh keeps its own branch and schedule. The image rule still gives it automerge and the bump",
+      "description": "The weekly lock refresh keeps its own branch and schedule. The image rule still gives it automerge and the bump. The refresh has no release timestamps, so UV_EXCLUDE_NEWER in the Renovate workflow gives uv the 3 day wait",
       "matchManagers": [
         "pip-compile"
       ],

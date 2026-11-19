@@ -27,5 +27,8 @@ jobs:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           # The only command that postUpgradeTasks may run. The action passes every RENOVATE_ variable to the container.
           RENOVATE_ALLOWED_COMMANDS: '["^bash hack/bump-version\\.sh$"]'
+          # Renovate sets this env for every command it runs. It gives the uv lock runs the 3 day wait, because
+          # the lock refresh has no release timestamps. A security fix younger than 3 days fails to lock.
+          RENOVATE_ENV: '{"UV_EXCLUDE_NEWER":"3 days"}'
           # Renovate installs uv and Python on demand to regenerate the lock files.
           RENOVATE_BINARY_SOURCE: install
