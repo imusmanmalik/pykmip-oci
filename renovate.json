@@ -1,0 +1,162 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests",
+    ":dependencyDashboard",
+    ":semanticCommits"
+  ],
+  "ignorePresets": [
+    ":ignoreModulesAndTests"
+  ],
+  "enabledManagers": [
+    "dockerfile",
+    "pip-compile",
+    "github-actions",
+    "custom.regex"
+  ],
+  "gitAuthor": "imusmanmalik <usmanmalik@engineer.com>",
+  "platformCommit": "enabled",
+  "platformAutomerge": true,
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "labels": [
+    "dependencies"
+  ],
+  "pip-compile": {
+    "managerFilePatterns": [
+      "/^(build-)?requirements\\.txt$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Upstream PyKMIP tag and its commit in the Dockerfile",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\nARG PYKMIP_VERSION=(?<currentValue>\\S+)\\nARG PYKMIP_COMMIT=(?<currentDigest>[a-f0-9]{40})"
+      ],
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "BuildKit image in the workflows and the kind node image, as image:tag@digest",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/^test/kind-config\\.yaml$/"
+      ],
+      "matchStrings": [
+        "BUILDKIT_IMAGE: (?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
+        "image: (?<depName>kindest/node):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Image inputs. One PR that also bumps the packaging revision and the chart version, so the merge releases a new image",
+      "matchFileNames": [
+        "Dockerfile",
+        "requirements.in",
+        "requirements.txt",
+        "build-requirements.in",
+        "build-requirements.txt"
+      ],
+      "groupName": "image dependencies",
+      "automerge": true,
+      "postUpgradeTasks": {
+        "commands": [
+          "bash hack/bump-version.sh"
+        ],
+        "fileFilters": [
+          "Dockerfile",
+          "charts/pykmip/Chart.yaml"
+        ],
+        "executionMode": "branch"
+      }
+    },
+    {
+      "description": "The weekly lock refresh keeps its own branch and schedule. The image rule still gives it automerge and the bump",
+      "matchManagers": [
+        "pip-compile"
+      ],
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
+      ],
+      "groupName": null
+    },
+    {
+      "description": "Keeps the cap of requirements.in, because PyKMIP imports paths that cryptography 48 removes",
+      "matchManagers": [
+        "pip-compile"
+      ],
+      "matchPackageNames": [
+        "cryptography"
+      ],
+      "allowedVersions": "<48"
+    },
+    {
+      "description": "The dockerfile manager reads the apt pins and needs the suite of the build base",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDatasources": [
+        "deb"
+      ],
+      "registryUrls": [
+        "https://deb.debian.org/debian?suite=trixie&components=main&binaryArch=amd64"
+      ]
+    },
+    {
+      "description": "CI-only pins. No image or chart bump",
+      "matchFileNames": [
+        ".github/workflows/**",
+        "test/kind-config.yaml"
+      ],
+      "groupName": "ci dependencies",
+      "automerge": true
+    },
+    {
+      "description": "The Dockerfile frontend does not change the image content, so it gets no bump",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDepTypes": [
+        "syntax"
+      ],
+      "groupName": "ci dependencies",
+      "postUpgradeTasks": {
+        "commands": []
+      }
+    },
+    {
+      "description": "The node minor version moves by hand, together with KIND_VERSION, KUBECTL_VERSION and KUBERNETES_VERSION in the workflows",
+      "matchPackageNames": [
+        "kindest/node"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "A new upstream version needs a review. The bump script from the image rule starts revision 1 and recomputes PYKMIP_SHA256",
+      "matchPackageNames": [
+        "OpenKMIP/PyKMIP"
+      ],
+      "groupName": "OpenKMIP/PyKMIP",
+      "automerge": false
+    },
+    {
+      "description": "The runner labels are fixed on purpose",
+      "matchDatasources": [
+        "github-runners"
+      ],
+      "enabled": false
+    }
+  ]
+}

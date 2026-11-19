@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -ne 0 ]; then
+  echo "usage: $0" >&2
+  exit 2
+fi
+
+repo_dir=$(cd "$(dirname "$0")/.." && pwd)
+chart_file=charts/pykmip/Chart.yaml
+fake_version=0.12.0
+fake_commit=0123456789abcdef0123456789abcdef01234567
+failures=0
+
+work_dir=$(mktemp -d)
+trap 'rm -rf "$work_dir"' EXIT
+
+fail() {
+  echo "FAIL $*" >&2
+  failures=$((failures + 1))
+}
+
+pass() {
+  echo "ok   $*"
+}
+
+expect_equal() {
+  local name=$1 want=$2 got=$3
+  if [ "$got" = "$want" ]; then
+    pass "$name"
+  else
+    fail "$name, want '$want', got '$got'"
+  fi
+}
+
+# Each case starts from the tracked versions, 0.11.0-1 and 0.1.0 with PyKMIP 0.11.0.
+new_copy() {
+  local copy_dir=$work_dir/$1
+  mkdir -p "$copy_dir/charts/pykmip" "$copy_dir/hack"
+  cp "$repo_dir/Dockerfile" "$copy_dir/Dockerfile"
+  cp "$repo_dir/$chart_file" "$copy_dir/$chart_file"
+  cp "$repo_dir"/hack/*.sh "$copy_dir/hack/"
+  sed -e 's/^ARG PYKMIP_VERSION=.*/ARG PYKMIP_VERSION=0.11.0/' "$copy_dir/Dockerfile" >"$copy_dir/Dockerfile.new"
+  mv "$copy_dir/Dockerfile.new" "$copy_dir/Dockerfile"
+  sed -e 's/^version: .*/version: 0.1.0/' -e 's/^appVersion: .*/appVersion: "0.11.0-1"/' \
+    "$copy_dir/$chart_file" >"$copy_dir/$chart_file.new"
+  mv "$copy_dir/$chart_file.new" "$copy_dir/$chart_file"
+  echo "$copy_dir"
+}
+
+run_bump() {
+  (cd "$1" && bash hack/bump-version.sh)
+}
+
+chart_field() {
+  sed -n "s/^$2: //p" "$1/$chart_file"
+}
+
+dockerfile_arg() {
+  sed -n "s/^ARG $2=//p" "$1/Dockerfile"
+}
+
+# The download must not run on a revision bump, so the stub fails the script if it does.
+revision_dir=$(new_copy revision)
+sha256_before=$(dockerfile_arg "$revision_dir" PYKMIP_SHA256)
+if BUMP_TARBALL_CMD=false run_bump "$revision_dir"; then
+  pass "revision bump runs"
+else
+  fail "revision bump exits with an error"
+fi
+expect_equal "revision bump appVersion" '"0.11.0-2"' "$(chart_field "$revision_dir" appVersion)"
+expect_equal "revision bump chart version" "0.1.1" "$(chart_field "$revision_dir" version)"
+expect_equal "revision bump keeps PYKMIP_SHA256" "$sha256_before" "$(dockerfile_arg "$revision_dir" PYKMIP_SHA256)"
+
+if bash "$revision_dir/hack/check-versions.sh" "$revision_dir"; then
+  pass "check-versions passes after the revision bump"
+else
+  fail "check-versions fails after the revision bump"
+fi
+
+if BUMP_TARBALL_CMD=false run_bump "$revision_dir"; then
+  pass "second revision bump runs"
+else
+  fail "second revision bump exits with an error"
+fi
+expect_equal "second revision bump appVersion" '"0.11.0-3"' "$(chart_field "$revision_dir" appVersion)"
+expect_equal "second revision bump chart version" "0.1.2" "$(chart_field "$revision_dir" version)"
+
+upstream_dir=$(new_copy upstream)
+sed -e "s/^ARG PYKMIP_VERSION=.*/ARG PYKMIP_VERSION=$fake_version/" \
+  -e "s/^ARG PYKMIP_COMMIT=.*/ARG PYKMIP_COMMIT=$fake_commit/" \
+  "$upstream_dir/Dockerfile" >"$upstream_dir/Dockerfile.new"
+mv "$upstream_dir/Dockerfile.new" "$upstream_dir/Dockerfile"
+# The stub prints its last argument, the URL, so the hash proves which URL the script asked for.
+tarball_url=https://github.com/OpenKMIP/PyKMIP/archive/$fake_commit.tar.gz
+want_sha256=$(printf '%s' "$tarball_url" | sha256sum)
+want_sha256=${want_sha256%% *}
+if BUMP_TARBALL_CMD="printf %s" run_bump "$upstream_dir"; then
+  pass "upstream bump runs"
+else
+  fail "upstream bump exits with an error"
+fi
+expect_equal "upstream bump appVersion" "\"$fake_version-1\"" "$(chart_field "$upstream_dir" appVersion)"
+expect_equal "upstream bump chart version" "0.2.0" "$(chart_field "$upstream_dir" version)"
+expect_equal "upstream bump PYKMIP_SHA256" "$want_sha256" "$(dockerfile_arg "$upstream_dir" PYKMIP_SHA256)"
+expect_equal "upstream bump keeps PYKMIP_COMMIT" "$fake_commit" "$(dockerfile_arg "$upstream_dir" PYKMIP_COMMIT)"
+
+if bash "$upstream_dir/hack/check-versions.sh" "$upstream_dir"; then
+  pass "check-versions passes after the upstream bump"
+else
+  fail "check-versions fails after the upstream bump"
+fi
+
+# A failed download must stop the script before it writes any file.
+failed_dir=$(new_copy failed-download)
+sed -e "s/^ARG PYKMIP_VERSION=.*/ARG PYKMIP_VERSION=$fake_version/" \
+  "$failed_dir/Dockerfile" >"$failed_dir/Dockerfile.new"
+mv "$failed_dir/Dockerfile.new" "$failed_dir/Dockerfile"
+if BUMP_TARBALL_CMD=false run_bump "$failed_dir" 2>/dev/null; then
+  fail "upstream bump with a failed download exits 0"
+else
+  pass "upstream bump with a failed download exits with an error"
+fi
+expect_equal "failed download keeps appVersion" '"0.11.0-1"' "$(chart_field "$failed_dir" appVersion)"
+expect_equal "failed download keeps chart version" "0.1.0" "$(chart_field "$failed_dir" version)"
+
+if [ "$failures" -ne 0 ]; then
+  echo "FAIL $failures check(s) failed" >&2
+  exit 1
+fi
+echo "ok   all bump-version checks passed"
