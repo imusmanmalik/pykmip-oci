@@ -33,8 +33,13 @@ delete_limit_seconds=20
 # renovate: datasource=github-releases depName=cert-manager/cert-manager
 cert_manager_version=v1.21.3
 cluster_issuer=pykmip-test-ca
+cert_manager_manifest=https://github.com/cert-manager/cert-manager/releases/download/$cert_manager_version/cert-manager.yaml
 failures=0
 created_cluster=false
+installed_cert_manager=false
+created_issuer=false
+# The probes must stay out of the server log for this long.
+quiet_seconds=60
 
 fail() {
   echo "FAIL $*" >&2
@@ -78,6 +83,14 @@ cleanup() {
     kind delete cluster --name "$cluster" >/dev/null 2>&1 || true
   else
     kubectl delete namespace "$namespace" --ignore-not-found >/dev/null 2>&1 || true
+    # A cluster that stays must not keep the test CA key.
+    if [ "$created_issuer" = true ]; then
+      kubectl delete clusterissuer "$cluster_issuer" --ignore-not-found >/dev/null 2>&1 || true
+      kubectl -n cert-manager delete secret "$cluster_issuer" --ignore-not-found >/dev/null 2>&1 || true
+    fi
+    if [ "$installed_cert_manager" = true ]; then
+      kubectl delete -f "$cert_manager_manifest" --ignore-not-found >/dev/null 2>&1 || true
+    fi
   fi
   rm -rf "$run_dir"
 }
@@ -94,9 +107,12 @@ kind load docker-image "$runtime_image" "$test_image" --name "$cluster"
 bash "$test_dir/gen-certs.sh" "$run_dir/certs" "$host" "$name"
 
 if [ "$mode" = ct ]; then
-  kubectl apply --server-side -f \
-    "https://github.com/cert-manager/cert-manager/releases/download/$cert_manager_version/cert-manager.yaml" >/dev/null
+  if ! kubectl get namespace cert-manager >/dev/null 2>&1; then
+    installed_cert_manager=true
+  fi
+  kubectl apply --server-side -f "$cert_manager_manifest" >/dev/null
   kubectl -n cert-manager wait --for=condition=Available deployment --all --timeout=180s
+  created_issuer=true
   # A ClusterIssuer reads its CA Secret from the namespace of cert-manager.
   kubectl -n cert-manager create secret tls "$cluster_issuer" \
     --cert "$run_dir/certs/ca.crt" --key "$run_dir/certs/ca.key" \
@@ -328,10 +344,6 @@ for operation in Create Get Activate Encrypt Decrypt Revoke Destroy; do
   fi
 done
 
-# A TCP probe closes the connection before the TLS handshake, and the server logs that as an error.
-probe_errors=$(grep -c -F -- ' - ERROR - [SSL: UNEXPECTED_EOF_WHILE_READING]' "$run_dir/server.log" || true)
-echo "info server log has $probe_errors handshake errors from the TCP probes"
-
 data_owner=$(kubectl -n "$namespace" exec "deployment/$name" -- "$venv_python" -c '
 import os
 directory = os.stat("/var/lib/pykmip")
@@ -354,12 +366,30 @@ kubectl -n "$namespace" delete pod "$old_pod" --timeout=60s >/dev/null
 delete_seconds=$((SECONDS - delete_start))
 kill "$watch_pid" 2>/dev/null || true
 wait "$watch_pid" 2>/dev/null || true
-kubectl -n "$namespace" rollout status "deployment/$name" --timeout=120s >/dev/null
-ready_seconds=$((SECONDS - delete_start))
+
+# The Deployment status can still show the old pod as available, so the wait is for a pod with a new name.
+new_pod=""
+for _ in $(seq 1 60); do
+  new_pod=$(kubectl -n "$namespace" get pods -l "$pod_selector" \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep -v -x -F -- "$old_pod" | head -n 1 || true)
+  if [ -n "$new_pod" ]; then
+    break
+  fi
+  sleep 1
+done
+if [ -z "$new_pod" ]; then
+  echo "FAIL no new pod after the deletion of $old_pod" >&2
+  exit 1
+fi
+kubectl -n "$namespace" wait --for=condition=Ready "pod/$new_pod" --timeout=120s >/dev/null
+ready_at=$SECONDS
+ready_seconds=$((ready_at - delete_start))
+
 exit_code=$(grep -v '^$' "$run_dir/old-pod-exit-codes" | tail -n 1 || true)
 echo "info pod deletion took $delete_seconds seconds with a grace period of $grace_seconds seconds, container exit code ${exit_code:-not seen}, new pod ready after $ready_seconds seconds"
-if [ "$exit_code" = 137 ]; then
-  fail "the kubelet stopped the old pod with SIGKILL"
+# 0 is a clean exit and 143 is an exit on SIGTERM. A missing exit code proves nothing, so it fails too.
+if [ "$exit_code" != 0 ] && [ "$exit_code" != 143 ]; then
+  fail "the old pod has the container exit code ${exit_code:-not seen}, want 0 or 143"
 elif [ "$delete_seconds" -gt "$delete_limit_seconds" ]; then
   fail "pod deletion took $delete_seconds seconds, want at most $delete_limit_seconds"
 else
@@ -373,6 +403,21 @@ if [ -n "$kept_uid" ]; then
     echo "$client_output" >&2
     fail "get the key $kept_uid after the pod restart"
   fi
+fi
+
+# The new pod got no refused client, so every handshake failure or traceback in its log is from a probe.
+quiet_left=$((quiet_seconds - (SECONDS - ready_at)))
+if [ "$quiet_left" -gt 0 ]; then
+  sleep "$quiet_left"
+fi
+kubectl -n "$namespace" logs "$new_pod" >"$run_dir/new-pod.log" 2>&1
+probe_lines=$(grep -c -E -- 'Failure running TLS handshake| - ERROR - |^Traceback ' "$run_dir/new-pod.log" || true)
+if ! grep -q -- ' - kmip.server - INFO - Server successfully bound socket handler' "$run_dir/new-pod.log"; then
+  fail "the log of the new pod does not have the bound socket line"
+elif [ "$probe_lines" -eq 0 ]; then
+  pass "the probes logged no handshake error in $((SECONDS - ready_at)) seconds of Ready"
+else
+  fail "the server log has $probe_lines handshake error or traceback lines after $((SECONDS - ready_at)) seconds of Ready"
 fi
 
 if [ "$failures" -ne 0 ]; then
