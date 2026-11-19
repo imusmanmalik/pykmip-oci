@@ -1,0 +1,126 @@
+name: Test
+
+# The job names are required checks in branch protection. A rename needs a change there too.
+# There is no paths filter, because a required check that never starts blocks the merge.
+# release.yml calls this workflow before it pushes anything.
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: "bash -Eeuo pipefail -x {0}"
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RUNTIME_IMAGE: pykmip:ci
+  TEST_IMAGE: pykmip-test:ci
+  HELM_VERSION: v4.3.2
+  CT_VERSION: 3.15.0
+  # The kind version must match the node image in test/kind-config.yaml.
+  KIND_VERSION: v0.30.0
+  KUBECTL_VERSION: v1.34.0
+  TRIVY_VERSION: v0.76.2
+
+jobs:
+  test:
+    name: Test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # For the Trivy SARIF upload of the amd64 run.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+          checksum-policy: required
+
+      - name: Install kind and kubectl
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: ${{ env.KIND_VERSION }}
+          kubectl_version: ${{ env.KUBECTL_VERSION }}
+          # test/kind-test.sh creates and deletes its own cluster.
+          install_only: true
+
+      - name: Install chart-testing
+        if: matrix.arch == 'amd64'
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+        with:
+          version: ${{ env.CT_VERSION }}
+
+      - name: Build the runtime and test images
+        run: |
+          docker buildx build --load --target runtime --tag "$RUNTIME_IMAGE" \
+            --build-arg "IMAGE_REVISION=$GITHUB_SHA" .
+          docker buildx build --load --target test --tag "$TEST_IMAGE" .
+
+      - name: Image test
+        run: test/image-test.sh "$RUNTIME_IMAGE"
+
+      - name: Container test
+        run: test/container-test.sh "$RUNTIME_IMAGE" "$TEST_IMAGE"
+
+      - name: kind test of the chart
+        run: test/kind-test.sh "$RUNTIME_IMAGE" "$TEST_IMAGE" chart
+
+      - name: kind test of deploy
+        run: test/kind-test.sh "$RUNTIME_IMAGE" "$TEST_IMAGE" deploy
+
+      - name: ct install
+        if: matrix.arch == 'amd64'
+        run: test/kind-test.sh "$RUNTIME_IMAGE" "$TEST_IMAGE" ct
+
+      # The scan is the last check, so a new CVE in a base image does not hide the test results.
+      - name: Trivy scan of the loaded image
+        id: trivy
+        if: matrix.arch == 'amd64'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: ${{ env.RUNTIME_IMAGE }}
+          # The upstream package has a demo TLS key in kmip/demos, which the secret scanner reports.
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: sarif
+          output: trivy.sarif
+          # Without this, the SARIF file and the exit code cover every severity.
+          limit-severities-for-sarif: true
+
+      - name: Upload the Trivy SARIF
+        # A pull request from a fork has a read-only token.
+        if: >-
+          !cancelled() && steps.trivy.outcome != 'skipped' &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image
