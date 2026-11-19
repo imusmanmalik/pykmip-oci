@@ -1,4 +1,5 @@
-cryptography
+# PyKMIP imports the TripleDES and ARC4 paths that cryptography 48 removes.
+cryptography<48
 enum-compat
 requests
 six
