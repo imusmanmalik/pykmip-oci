@@ -1,0 +1,68 @@
+# syntax=docker/dockerfile:1
+
+ARG BUILD_BASE=debian:trixie-slim
+ARG BUILD_DIGEST=sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+ARG RUNTIME_BASE=gcr.io/distroless/python3-debian13:nonroot
+ARG RUNTIME_DIGEST=sha256:6c4cb3bfa4b555429dd19541796a6ba6b30c84675b460bd0bd5072f7d5bdae71
+
+FROM ${BUILD_BASE}@${BUILD_DIGEST} AS build
+
+# renovate: datasource=github-tags depName=OpenKMIP/PyKMIP
+ARG PYKMIP_VERSION=0.11.0
+ARG PYKMIP_COMMIT=ac56700c254b8070f48f54a3fdcf14a94dc0e409
+# Hash of the commit tarball. Update it together with PYKMIP_COMMIT.
+ARG PYKMIP_SHA256=cff605f9c08f9d8ee87d061519e957e9e2acdaeb12771974c888d6eb2ae0e339
+
+# The venv links to /usr/bin/python3, the same interpreter path that distroless has.
+# The Debian release and Python minor version must match the runtime base.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3=3.13.5-1 python3-venv=3.13.5-1 \
+ && rm -rf /var/lib/apt/lists/* \
+ && /usr/bin/python3 -m venv /opt/pykmip
+
+# No bytecode, because the runtime root filesystem is read-only and the image stays smaller.
+ENV PIP_NO_COMPILE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Wheels only, so a dependency that needs a compiler fails the build.
+COPY requirements.txt /tmp/requirements.txt
+RUN /opt/pykmip/bin/python -m pip install --require-hashes --no-deps --only-binary :all: -r /tmp/requirements.txt
+
+ADD --checksum=sha256:${PYKMIP_SHA256} \
+    https://github.com/OpenKMIP/PyKMIP/archive/${PYKMIP_COMMIT}.tar.gz /tmp/pykmip.tar.gz
+
+# The version check stops a commit bump that leaves PYKMIP_VERSION stale.
+RUN /opt/pykmip/bin/python -m pip install --no-deps /tmp/pykmip.tar.gz \
+ && test "$(/opt/pykmip/bin/python -c 'import kmip; print(kmip.__version__)')" = "${PYKMIP_VERSION}" \
+ && /opt/pykmip/bin/python -m pip uninstall -y pip \
+ && find /opt/pykmip -depth -type d -name __pycache__ -exec rm -rf {} + \
+ && install -d -o 65532 -g 65532 /var/lib/pykmip /etc/pykmip/policies
+
+FROM ${RUNTIME_BASE}@${RUNTIME_DIGEST} AS runtime
+
+ARG RUNTIME_BASE
+ARG RUNTIME_DIGEST
+ARG PYKMIP_COMMIT=ac56700c254b8070f48f54a3fdcf14a94dc0e409
+# The release build sets both. The defaults mark a local build.
+ARG IMAGE_VERSION=0.11.0-dev
+ARG IMAGE_REVISION=unknown
+
+LABEL org.opencontainers.image.title="pykmip" \
+      org.opencontainers.image.description="Unofficial PyKMIP server image for test and lab setups" \
+      org.opencontainers.image.source="https://github.com/imusmanmalik/pykmip-oci" \
+      org.opencontainers.image.version="${IMAGE_VERSION}" \
+      org.opencontainers.image.revision="${IMAGE_REVISION}" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.base.name="${RUNTIME_BASE}" \
+      org.opencontainers.image.base.digest="${RUNTIME_DIGEST}" \
+      io.github.imusmanmalik.pykmip.upstream.commit="${PYKMIP_COMMIT}"
+
+COPY --from=build /opt/pykmip /opt/pykmip
+COPY --from=build --chown=65532:65532 /var/lib/pykmip /var/lib/pykmip
+COPY --from=build --chown=65532:65532 /etc/pykmip /etc/pykmip
+
+USER 65532:65532
+EXPOSE 5696
+ENTRYPOINT ["/opt/pykmip/bin/pykmip-server"]
+CMD ["-f", "/etc/pykmip/server.conf", "-l", "/dev/stdout"]

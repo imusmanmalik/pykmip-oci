@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: $0 <image>" >&2
+  exit 2
+fi
+
+image=$1
+venv_python=/opt/pykmip/bin/python
+failures=0
+
+fail() {
+  echo "FAIL $*" >&2
+  failures=$((failures + 1))
+}
+
+pass() {
+  echo "ok   $*"
+}
+
+expect_equal() {
+  local name=$1 want=$2 got=$3
+  if [ "$got" = "$want" ]; then
+    pass "$name"
+  else
+    fail "$name, want '$want', got '$got'"
+  fi
+}
+
+inspect() {
+  docker image inspect --format "$1" "$image"
+}
+
+label() {
+  inspect "{{ index .Config.Labels \"$1\" }}"
+}
+
+# A missing image would make the "binary is absent" checks below pass for the wrong reason.
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  echo "FAIL image $image not found" >&2
+  exit 1
+fi
+
+expect_equal "user" "65532:65532" "$(inspect '{{ .Config.User }}')"
+expect_equal "entrypoint" '["/opt/pykmip/bin/pykmip-server"]' "$(inspect '{{ json .Config.Entrypoint }}')"
+expect_equal "cmd" '["-f","/etc/pykmip/server.conf","-l","/dev/stdout"]' "$(inspect '{{ json .Config.Cmd }}')"
+
+for absent_binary in /bin/sh /bin/bash /usr/bin/apt; do
+  if docker run --rm --entrypoint "$absent_binary" "$image" >/dev/null 2>&1; then
+    fail "$absent_binary runs in the image"
+  else
+    pass "$absent_binary is absent"
+  fi
+done
+
+kmip_version=$(docker run --rm --entrypoint "$venv_python" "$image" -c 'import kmip; print(kmip.__version__)') || kmip_version="import failed"
+expect_equal "kmip version" "0.11.0" "$kmip_version"
+
+for required_label in \
+  org.opencontainers.image.source \
+  org.opencontainers.image.revision \
+  org.opencontainers.image.version \
+  org.opencontainers.image.base.name \
+  org.opencontainers.image.base.digest \
+  io.github.imusmanmalik.pykmip.upstream.commit; do
+  if [ -n "$(label "$required_label")" ]; then
+    pass "label $required_label"
+  else
+    fail "label $required_label is missing or empty"
+  fi
+done
+
+expect_equal "label org.opencontainers.image.licenses" "Apache-2.0" "$(label org.opencontainers.image.licenses)"
+
+# pyvenv.cfg holds the version of the build stage interpreter that created the venv.
+build_minor=$(docker run --rm --entrypoint "$venv_python" "$image" -c '
+import re, sys
+cfg = open(sys.prefix + "/pyvenv.cfg").read()
+print(re.search(r"^version = (\d+\.\d+)", cfg, re.M).group(1))') || build_minor="read failed"
+runtime_minor=$(docker run --rm --entrypoint "$venv_python" "$image" -c '
+import sys
+print("%d.%d" % sys.version_info[:2])') || runtime_minor="run failed"
+expect_equal "python minor version matches the build stage" "$build_minor" "$runtime_minor"
+
+if [ "$failures" -ne 0 ]; then
+  echo "$failures check(s) failed" >&2
+  exit 1
+fi
+echo "all checks passed"
