@@ -1,11 +1,10 @@
 name: Release
 
 # Publishes the image tag appVersion and the chart version of Chart.yaml, each only when
-# the registry does not have it yet. A run on versions that are already published and signed
-# does nothing.
-# A published artifact with no valid signature of this workflow gets the sign-only path, which
-# signs and attests the digest in the registry with no rebuild. The signature is the last step,
-# so a failed run leaves an artifact that the next run finishes.
+# the registry does not have it yet. A run on versions that are published and complete does nothing.
+# A published tag never changes and is never signed later. If a run fails after a push, use
+# "Re-run failed jobs" on that run within a day. After that, the next run fails in the versions
+# job, and the fix is a new packaging revision (bash hack/bump-version.sh) so a fresh build releases.
 # The cosign identity is this file at refs/heads/main, so a release from any other ref fails.
 
 on:
@@ -54,6 +53,8 @@ jobs:
     permissions:
       contents: read
       packages: read
+      # gh attestation verify reads the attestations of this repo.
+      attestations: read
     outputs:
       registry: ${{ steps.versions.outputs.registry }}
       dry_run: ${{ steps.versions.outputs.dry_run }}
@@ -65,9 +66,7 @@ jobs:
       build_base: ${{ steps.versions.outputs.build_base }}
       runtime_base: ${{ steps.versions.outputs.runtime_base }}
       need_image: ${{ steps.versions.outputs.need_image }}
-      sign_image: ${{ steps.versions.outputs.sign_image }}
       need_chart: ${{ steps.versions.outputs.need_chart }}
-      sign_chart: ${{ steps.versions.outputs.sign_chart }}
       published_image_digest: ${{ steps.versions.outputs.published_image_digest }}
       published_chart_digest: ${{ steps.versions.outputs.published_chart_digest }}
       chart_lookup_status: ${{ steps.versions.outputs.chart_lookup_status }}
@@ -105,7 +104,7 @@ jobs:
         with:
           cosign-release: ${{ env.COSIGN_VERSION }}
 
-      # cosign reads the docker credentials.
+      # cosign and gh read the docker credentials.
       - name: Log in to ghcr.io
         if: inputs.dry_run != true
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -120,6 +119,7 @@ jobs:
           REGISTRY: ${{ inputs.registry || 'ghcr.io' }}
           DRY_RUN: ${{ inputs.dry_run == true }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # The trace would print the curl credentials.
           set +x
@@ -181,27 +181,43 @@ jobs:
           }
 
           # signed <repository> <digest>
-          # Any failure counts as unsigned. The cost of a wrong answer is a second signature.
           signed() {
             cosign verify "ghcr.io/$1@$2" \
               --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
           }
 
+          # has_provenance <repository> <digest>
+          has_provenance() {
+            gh attestation verify "oci://ghcr.io/$1@$2" \
+              --owner "$GITHUB_REPOSITORY_OWNER" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --predicate-type https://slsa.dev/provenance/v1 >/dev/null
+          }
+
+          # incomplete <reference> <what is missing>
+          # A published tag never changes and is never signed later, so only a new version can release.
+          incomplete() {
+            echo "::error::$1 is published but has no valid $2 of the release workflow. Bump the packaging revision with 'bash hack/bump-version.sh', so a fresh build releases."
+            failed=true
+          }
+
           need_image=true
-          sign_image=false
           need_chart=true
-          sign_chart=false
           published_image_digest=""
           published_chart_digest=""
           chart_lookup_status=""
+          failed=false
           if [ "$DRY_RUN" != true ]; then
             lookup "$image_path" "$app_version"
             published_image_digest=$lookup_digest
             if [ -n "$published_image_digest" ]; then
               need_image=false
               if ! signed "$image_path" "$published_image_digest"; then
-                sign_image=true
+                incomplete "ghcr.io/$image_path:$app_version" "cosign signature"
+              fi
+              if ! has_provenance "$image_path" "$published_image_digest"; then
+                incomplete "ghcr.io/$image_path:$app_version" "SLSA provenance attestation"
               fi
             fi
 
@@ -211,9 +227,12 @@ jobs:
             if [ -n "$published_chart_digest" ]; then
               need_chart=false
               if ! signed "$chart_path/pykmip" "$published_chart_digest"; then
-                sign_chart=true
+                incomplete "chart ghcr.io/$chart_path/pykmip:$chart_version" "cosign signature"
               fi
             fi
+          fi
+          if [ "$failed" = true ]; then
+            exit 1
           fi
 
           {
@@ -227,15 +246,12 @@ jobs:
             echo "build_base=$build_base"
             echo "runtime_base=$runtime_base"
             echo "need_image=$need_image"
-            echo "sign_image=$sign_image"
             echo "need_chart=$need_chart"
-            echo "sign_chart=$sign_chart"
             echo "published_image_digest=$published_image_digest"
             echo "published_chart_digest=$published_chart_digest"
             echo "chart_lookup_status=$chart_lookup_status"
           } | tee -a "$GITHUB_OUTPUT"
 
-  # The sign-only path does not run the tests, because the run that pushed the artifact did.
   test:
     name: Test
     needs: versions
@@ -318,10 +334,6 @@ jobs:
     needs:
       - versions
       - build
-    if: >-
-      !cancelled() &&
-      ((needs.versions.outputs.need_image == 'true' && needs.build.result == 'success') ||
-      needs.versions.outputs.sign_image == 'true')
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -329,8 +341,7 @@ jobs:
       packages: write
       attestations: write
     outputs:
-      digest: ${{ steps.subject.outputs.digest }}
-      revision: ${{ steps.subject.outputs.revision }}
+      digest: ${{ steps.index.outputs.digest }}
     env:
       IMAGE: ${{ needs.versions.outputs.image }}
       VERSION: ${{ needs.versions.outputs.app_version }}
@@ -363,7 +374,6 @@ jobs:
           cosign-release: ${{ env.COSIGN_VERSION }}
 
       - name: Download the digests
-        if: needs.versions.outputs.need_image == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-*
@@ -372,7 +382,6 @@ jobs:
 
       - name: Create the multi-arch tag
         id: index
-        if: needs.versions.outputs.need_image == 'true'
         run: |
           mapfile -t digests < <(cat digests/* | sort)
           test "${#digests[@]}" -eq 2
@@ -402,32 +411,22 @@ jobs:
             docker buildx imagetools create --tag "$IMAGE:$VERSION" "${sources[@]}"
           fi
 
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
           index_digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          grep -q -x -E 'sha256:[0-9a-f]{64}' <<<"$index_digest"
           echo "digest=$index_digest" >>"$GITHUB_OUTPUT"
 
-      - name: Resolve the digest and the revision
-        id: subject
+      # The signature comes before the attestations, so a failure here leaves a tag with neither.
+      - name: Sign the image
+        if: needs.versions.outputs.dry_run != 'true'
         env:
-          CREATED_DIGEST: ${{ steps.index.outputs.digest }}
-          PUBLISHED_DIGEST: ${{ needs.versions.outputs.published_image_digest }}
-        run: |
-          # The sign-only path takes the digest that the versions job read from the registry.
-          digest=${CREATED_DIGEST:-$PUBLISHED_DIGEST}
-          grep -q -x -E 'sha256:[0-9a-f]{64}' <<<"$digest"
-          docker buildx imagetools inspect "$IMAGE@$digest"
-          # The git tag goes on the commit that the image was built from.
-          revision=$(docker buildx imagetools inspect "$IMAGE@$digest" --format '{{json .Image}}' \
-            | jq -r '[.[] | .config.Labels["org.opencontainers.image.revision"]] | unique | join(" ")')
-          grep -q -x -E '[0-9a-f]{40}' <<<"$revision"
-          {
-            echo "digest=$digest"
-            echo "revision=$revision"
-          } | tee -a "$GITHUB_OUTPUT"
+          DIGEST: ${{ steps.index.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
 
       - name: Generate the SBOM files
         env:
           SYFT: ${{ steps.syft.outputs.cmd }}
-          DIGEST: ${{ steps.subject.outputs.digest }}
+          DIGEST: ${{ steps.index.outputs.digest }}
         run: |
           mkdir sbom
           # The packages differ by platform, so each platform gets its own files.
@@ -450,7 +449,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ needs.versions.outputs.image }}
-          subject-digest: ${{ steps.subject.outputs.digest }}
+          subject-digest: ${{ steps.index.outputs.digest }}
           push-to-registry: true
           # Storage records exist only for organization-owned repos, and they need one more permission.
           create-storage-record: false
@@ -460,7 +459,7 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ needs.versions.outputs.image }}
-          subject-digest: ${{ steps.subject.outputs.digest }}
+          subject-digest: ${{ steps.index.outputs.digest }}
           sbom-path: sbom/pykmip-${{ needs.versions.outputs.app_version }}-amd64.spdx.json
           push-to-registry: true
           create-storage-record: false
@@ -470,17 +469,10 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ needs.versions.outputs.image }}
-          subject-digest: ${{ steps.subject.outputs.digest }}
+          subject-digest: ${{ steps.index.outputs.digest }}
           sbom-path: sbom/pykmip-${{ needs.versions.outputs.app_version }}-arm64.spdx.json
           push-to-registry: true
           create-storage-record: false
-
-      # The versions job reads this signature as the mark of a finished image, so it is the last step.
-      - name: Sign the image
-        if: needs.versions.outputs.dry_run != 'true'
-        env:
-          DIGEST: ${{ steps.subject.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
 
   chart:
     name: Chart
@@ -488,12 +480,12 @@ jobs:
       - versions
       - test
       - image
-    # The chart points at the image tag, so a new chart waits for the image when this run publishes one.
+    # The chart points at the image tag, so it waits for the image when this run publishes one.
     if: >-
       !cancelled() &&
-      ((needs.versions.outputs.need_chart == 'true' && needs.test.result == 'success' &&
-      (needs.versions.outputs.need_image != 'true' || needs.image.result == 'success')) ||
-      needs.versions.outputs.sign_chart == 'true')
+      needs.versions.outputs.need_chart == 'true' &&
+      needs.test.result == 'success' &&
+      (needs.versions.outputs.need_image != 'true' || needs.image.result == 'success')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -501,7 +493,7 @@ jobs:
       id-token: write
       packages: write
     outputs:
-      digest: ${{ steps.subject.outputs.digest }}
+      digest: ${{ steps.push.outputs.digest }}
     env:
       CHART_REPOSITORY: ${{ needs.versions.outputs.chart_repository }}
       CHART_VERSION: ${{ needs.versions.outputs.chart_version }}
@@ -541,7 +533,6 @@ jobs:
 
       - name: Package and push the chart
         id: push
-        if: needs.versions.outputs.need_chart == 'true'
         env:
           LOOKUP_STATUS: ${{ needs.versions.outputs.chart_lookup_status }}
         run: |
@@ -571,39 +562,29 @@ jobs:
           fi
           echo "$helm_output"
           chart_digest=$(sed -n 's/^Digest: //p' <<<"$helm_output")
+          grep -q -x -E 'sha256:[0-9a-f]{64}' <<<"$chart_digest"
           echo "digest=$chart_digest" >>"$GITHUB_OUTPUT"
-
-      - name: Resolve the digest
-        id: subject
-        env:
-          PUSHED_DIGEST: ${{ steps.push.outputs.digest }}
-          PUBLISHED_DIGEST: ${{ needs.versions.outputs.published_chart_digest }}
-        run: |
-          # The sign-only path takes the digest that the versions job read from the registry.
-          digest=${PUSHED_DIGEST:-$PUBLISHED_DIGEST}
-          grep -q -x -E 'sha256:[0-9a-f]{64}' <<<"$digest"
-          echo "digest=$digest" | tee -a "$GITHUB_OUTPUT"
 
       - name: Sign the chart
         if: needs.versions.outputs.dry_run != 'true'
         env:
-          DIGEST: ${{ steps.subject.outputs.digest }}
+          DIGEST: ${{ steps.push.outputs.digest }}
         run: cosign sign --yes "$CHART_REPOSITORY/pykmip@$DIGEST"
 
   publish:
     name: Publish
     needs:
       - versions
+      - test
       - image
       - chart
-    # Runs after a build and after the sign-only path, when at least one job did work and none failed.
+    # Every artifact that this run had to publish must be signed before the tags and the Release.
     if: >-
       !cancelled() &&
-      needs.versions.result == 'success' &&
       needs.versions.outputs.dry_run != 'true' &&
-      (needs.image.result == 'success' || needs.chart.result == 'success') &&
-      needs.image.result != 'failure' &&
-      needs.chart.result != 'failure'
+      needs.test.result == 'success' &&
+      (needs.versions.outputs.need_image != 'true' || needs.image.result == 'success') &&
+      (needs.versions.outputs.need_chart != 'true' || needs.chart.result == 'success')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -618,14 +599,13 @@ jobs:
       UPSTREAM_COMMIT: ${{ needs.versions.outputs.upstream_commit }}
       BUILD_BASE: ${{ needs.versions.outputs.build_base }}
       RUNTIME_BASE: ${{ needs.versions.outputs.runtime_base }}
-      IMAGE_RESULT: ${{ needs.image.result }}
-      CHART_RESULT: ${{ needs.chart.result }}
+      NEED_IMAGE: ${{ needs.versions.outputs.need_image }}
+      NEED_CHART: ${{ needs.versions.outputs.need_chart }}
       IMAGE_DIGEST: ${{ needs.image.outputs.digest || needs.versions.outputs.published_image_digest }}
-      IMAGE_REVISION: ${{ needs.image.outputs.revision }}
       CHART_DIGEST: ${{ needs.chart.outputs.digest || needs.versions.outputs.published_chart_digest }}
     steps:
       - name: Download the SBOM files
-        if: needs.image.result == 'success'
+        if: needs.versions.outputs.need_image == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sbom
@@ -633,38 +613,39 @@ jobs:
 
       - name: Create the tags and the GitHub Release
         run: |
-          # create_tag <tag> <commit>
           # The API creates the tag as the bot of this workflow, and it never moves a tag.
           create_tag() {
             if gh api "repos/$GH_REPO/git/ref/tags/$1" >/dev/null 2>&1; then
               echo "tag $1 exists"
             else
-              gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$1" -f "sha=$2" >/dev/null
+              gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$1" -f "sha=$GITHUB_SHA" >/dev/null
             fi
           }
 
           chart_tag=pykmip-$CHART_VERSION
           sbom_files=()
-          if [ "$IMAGE_RESULT" = success ]; then
+          {
+            echo "- Image \`$IMAGE:$APP_VERSION\` with digest \`$IMAGE_DIGEST\`"
+            echo "- Chart \`oci://$CHART_REPOSITORY/pykmip\` version \`$CHART_VERSION\` with digest \`$CHART_DIGEST\`"
+          } >notes.md
+          if [ "$NEED_IMAGE" = true ]; then
             release_tag=$APP_VERSION
             release_title="pykmip $APP_VERSION"
             sbom_files=(sbom/*.json)
-            create_tag "$APP_VERSION" "$IMAGE_REVISION"
+            create_tag "$APP_VERSION"
+            # The Dockerfile of this commit describes only an image that this run built.
+            {
+              echo "- Upstream PyKMIP commit \`$UPSTREAM_COMMIT\`"
+              echo "- Build base image \`$BUILD_BASE\`"
+              echo "- Runtime base image \`$RUNTIME_BASE\`"
+            } >>notes.md
           else
             release_tag=$chart_tag
             release_title="pykmip chart $CHART_VERSION"
           fi
-          if [ "$CHART_RESULT" = success ]; then
-            create_tag "$chart_tag" "$GITHUB_SHA"
+          if [ "$NEED_CHART" = true ]; then
+            create_tag "$chart_tag"
           fi
-
-          {
-            echo "- Image \`$IMAGE:$APP_VERSION\` with digest \`$IMAGE_DIGEST\`"
-            echo "- Chart \`oci://$CHART_REPOSITORY/pykmip\` version \`$CHART_VERSION\`${CHART_DIGEST:+ with digest \`$CHART_DIGEST\`}"
-            echo "- Upstream PyKMIP commit \`$UPSTREAM_COMMIT\`"
-            echo "- Build base image \`$BUILD_BASE\`"
-            echo "- Runtime base image \`$RUNTIME_BASE\`"
-          } >notes.md
           cat notes.md
 
           if gh release view "$release_tag" >/dev/null 2>&1; then
