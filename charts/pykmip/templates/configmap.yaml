@@ -1,3 +1,19 @@
+{{- $server := dict
+  "hostname" "0.0.0.0"
+  "port" 5696
+  "certificate_path" "/etc/pykmip/tls/tls.crt"
+  "key_path" "/etc/pykmip/tls/tls.key"
+  "ca_path" "/etc/pykmip/tls/ca.crt"
+  "auth_suite" "TLS1.2"
+  "enable_tls_client_auth" (ternary "True" "False" .Values.server.enableTlsClientAuth)
+  "policy_path" "/etc/pykmip/policies"
+  "database_path" "/var/lib/pykmip/pykmip.db"
+  "logging_level" .Values.server.logLevel
+}}
+{{- /* A duplicate key stops the server at start, so extraConfig replaces a default. */}}
+{{- range $key, $value := .Values.server.extraConfig }}
+{{- $_ := set $server $key $value }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,16 +24,6 @@ metadata:
 data:
   server.conf: |
     [server]
-    hostname=0.0.0.0
-    port=5696
-    certificate_path=/etc/pykmip/tls/tls.crt
-    key_path=/etc/pykmip/tls/tls.key
-    ca_path=/etc/pykmip/tls/ca.crt
-    auth_suite=TLS1.2
-    enable_tls_client_auth={{ ternary "True" "False" .Values.server.enableTlsClientAuth }}
-    policy_path=/etc/pykmip/policies
-    database_path=/var/lib/pykmip/pykmip.db
-    logging_level={{ .Values.server.logLevel }}
-    {{- range $key, $value := .Values.server.extraConfig }}
+    {{- range $key, $value := $server }}
     {{ $key }}={{ $value }}
     {{- end }}

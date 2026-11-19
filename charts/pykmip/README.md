@@ -24,6 +24,7 @@ helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip \
 
 - The Service is IPv4 only, because the server binds IPv4 only.
 - The server takes up to 10 seconds to exit after SIGTERM, so `terminationGracePeriodSeconds` defaults to 15.
+- `helm uninstall` keeps the chart-made PersistentVolumeClaim, because it holds every stored key. Delete the claim by hand to drop the keys, or set `persistence.keepOnUninstall` to `false`.
 - The server reads the TLS files at start. Restart the pod after a certificate renewal.
 
 ## Values
@@ -42,13 +43,14 @@ helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip \
 | nodeSelector | object | `{}` | Node selector for the pod. |
 | persistence.enabled | bool | `true` | Stores the SQLite database on a PersistentVolumeClaim. When false, the keys are lost on pod restart. |
 | persistence.existingClaim | string | `""` | Name of an existing PersistentVolumeClaim to use. The chart then creates no claim. |
+| persistence.keepOnUninstall | bool | `true` | Keeps the chart-made PersistentVolumeClaim on `helm uninstall`. Delete the claim by hand to drop the keys. |
 | persistence.size | string | `"1Gi"` | Size of the PersistentVolumeClaim. |
 | persistence.storageClass | string | `""` | StorageClass of the PersistentVolumeClaim. Empty uses the cluster default. |
 | podAnnotations | object | `{}` | Extra annotations for the pod. |
 | podLabels | object | `{}` | Extra labels for the pod. |
 | resources | object | `{"requests":{"cpu":"10m","memory":"64Mi"}}` | Container resource requests and limits. |
 | server.enableTlsClientAuth | bool | `true` | Checks that a client certificate has the clientAuth extended key usage. The server requires a client certificate signed by `ca.crt` in both cases. |
-| server.extraConfig | object | `{}` | Extra `key=value` settings for the `[server]` section of `server.conf`. |
+| server.extraConfig | object | `{}` | Extra `key=value` settings for the `[server]` section of `server.conf`. An entry replaces the chart default for the same key. |
 | server.logLevel | string | `"INFO"` | Server log level. One of `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. |
 | service.port | int | `5696` | Service port. The container always listens on 5696. |
 | service.type | string | `"ClusterIP"` | Service type. |

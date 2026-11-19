@@ -110,6 +110,9 @@
         },
         "existingClaim": {
           "type": "string"
+        },
+        "keepOnUninstall": {
+          "type": "boolean"
         }
       }
     },

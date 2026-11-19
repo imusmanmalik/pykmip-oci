@@ -24,6 +24,7 @@ helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip \
 
 - The Service is IPv4 only, because the server binds IPv4 only.
 - The server takes up to 10 seconds to exit after SIGTERM, so `terminationGracePeriodSeconds` defaults to 15.
+- `helm uninstall` keeps the chart-made PersistentVolumeClaim, because it holds every stored key. Delete the claim by hand to drop the keys, or set `persistence.keepOnUninstall` to `false`.
 - The server reads the TLS files at start. Restart the pod after a certificate renewal.
 
 {{ template "chart.valuesSection" . }}
