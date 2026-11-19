@@ -5,13 +5,17 @@ ARG BUILD_DIGEST=sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c5160
 ARG RUNTIME_BASE=gcr.io/distroless/python3-debian13:nonroot
 ARG RUNTIME_DIGEST=sha256:6c4cb3bfa4b555429dd19541796a6ba6b30c84675b460bd0bd5072f7d5bdae71
 
-FROM ${BUILD_BASE}@${BUILD_DIGEST} AS build
-
 # renovate: datasource=github-tags depName=OpenKMIP/PyKMIP
 ARG PYKMIP_VERSION=0.11.0
 ARG PYKMIP_COMMIT=ac56700c254b8070f48f54a3fdcf14a94dc0e409
 # Hash of the commit tarball. Update it together with PYKMIP_COMMIT.
 ARG PYKMIP_SHA256=cff605f9c08f9d8ee87d061519e957e9e2acdaeb12771974c888d6eb2ae0e339
+
+FROM ${BUILD_BASE}@${BUILD_DIGEST} AS build
+
+ARG PYKMIP_VERSION
+ARG PYKMIP_COMMIT
+ARG PYKMIP_SHA256
 
 # The venv links to /usr/bin/python3, the same interpreter path that distroless has.
 # The Debian release and Python minor version must match the runtime base.
@@ -26,16 +30,18 @@ ENV PIP_NO_COMPILE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 # Wheels only, so a dependency that needs a compiler fails the build.
-COPY requirements.txt /tmp/requirements.txt
-RUN /opt/pykmip/bin/python -m pip install --require-hashes --no-deps --only-binary :all: -r /tmp/requirements.txt
+COPY build-requirements.txt requirements.txt /tmp/
+RUN /opt/pykmip/bin/python -m pip install --require-hashes --no-deps --only-binary :all: \
+      -r /tmp/build-requirements.txt -r /tmp/requirements.txt
 
 ADD --checksum=sha256:${PYKMIP_SHA256} \
     https://github.com/OpenKMIP/PyKMIP/archive/${PYKMIP_COMMIT}.tar.gz /tmp/pykmip.tar.gz
 
+# Build isolation would download an unpinned setuptools, so the build uses the locked one.
 # The version check stops a commit bump that leaves PYKMIP_VERSION stale.
-RUN /opt/pykmip/bin/python -m pip install --no-deps /tmp/pykmip.tar.gz \
+RUN /opt/pykmip/bin/python -m pip install --no-build-isolation --no-deps /tmp/pykmip.tar.gz \
  && test "$(/opt/pykmip/bin/python -c 'import kmip; print(kmip.__version__)')" = "${PYKMIP_VERSION}" \
- && /opt/pykmip/bin/python -m pip uninstall -y pip \
+ && /opt/pykmip/bin/python -m pip uninstall -y setuptools pip \
  && find /opt/pykmip -depth -type d -name __pycache__ -exec rm -rf {} + \
  && install -d -o 65532 -g 65532 /var/lib/pykmip /etc/pykmip/policies
 
@@ -43,7 +49,7 @@ FROM ${RUNTIME_BASE}@${RUNTIME_DIGEST} AS runtime
 
 ARG RUNTIME_BASE
 ARG RUNTIME_DIGEST
-ARG PYKMIP_COMMIT=ac56700c254b8070f48f54a3fdcf14a94dc0e409
+ARG PYKMIP_COMMIT
 # The release build sets both. The defaults mark a local build.
 ARG IMAGE_VERSION=0.11.0-dev
 ARG IMAGE_REVISION=unknown
