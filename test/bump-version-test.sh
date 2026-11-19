@@ -8,6 +8,7 @@ fi
 
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 chart_file=charts/pykmip/Chart.yaml
+deploy_file=deploy/deployment.yaml
 fake_version=0.12.0
 fake_commit=0123456789abcdef0123456789abcdef01234567
 failures=0
@@ -33,18 +34,22 @@ expect_equal() {
   fi
 }
 
-# Each case starts from the tracked versions, 0.11.0-1 and 0.1.0 with PyKMIP 0.11.0.
+# Each case starts from the tracked versions, 0.11.0-1 and 0.1.0 with PyKMIP 0.11.0, and the deploy tag 0.11.0-1.
 new_copy() {
   local copy_dir=$work_dir/$1
-  mkdir -p "$copy_dir/charts/pykmip" "$copy_dir/hack"
+  mkdir -p "$copy_dir/charts/pykmip" "$copy_dir/deploy" "$copy_dir/hack"
   cp "$repo_dir/Dockerfile" "$copy_dir/Dockerfile"
   cp "$repo_dir/$chart_file" "$copy_dir/$chart_file"
+  cp "$repo_dir/$deploy_file" "$copy_dir/$deploy_file"
   cp "$repo_dir"/hack/*.sh "$copy_dir/hack/"
   sed -e 's/^ARG PYKMIP_VERSION=.*/ARG PYKMIP_VERSION=0.11.0/' "$copy_dir/Dockerfile" >"$copy_dir/Dockerfile.new"
   mv "$copy_dir/Dockerfile.new" "$copy_dir/Dockerfile"
   sed -e 's/^version: .*/version: 0.1.0/' -e 's/^appVersion: .*/appVersion: "0.11.0-1"/' \
     "$copy_dir/$chart_file" >"$copy_dir/$chart_file.new"
   mv "$copy_dir/$chart_file.new" "$copy_dir/$chart_file"
+  sed -e 's|^\( *image: ghcr\.io/imusmanmalik/pykmip:\).*|\10.11.0-1|' \
+    "$copy_dir/$deploy_file" >"$copy_dir/$deploy_file.new"
+  mv "$copy_dir/$deploy_file.new" "$copy_dir/$deploy_file"
   echo "$copy_dir"
 }
 
@@ -60,6 +65,10 @@ dockerfile_arg() {
   sed -n "s/^ARG $2=//p" "$1/Dockerfile"
 }
 
+deploy_tag() {
+  sed -n 's|^ *image: ghcr\.io/imusmanmalik/pykmip:||p' "$1/$deploy_file"
+}
+
 # The download must not run on a revision bump, so the stub fails the script if it does.
 revision_dir=$(new_copy revision)
 sha256_before=$(dockerfile_arg "$revision_dir" PYKMIP_SHA256)
@@ -70,6 +79,7 @@ else
 fi
 expect_equal "revision bump appVersion" '"0.11.0-2"' "$(chart_field "$revision_dir" appVersion)"
 expect_equal "revision bump chart version" "0.1.1" "$(chart_field "$revision_dir" version)"
+expect_equal "revision bump deploy image tag" "0.11.0-2" "$(deploy_tag "$revision_dir")"
 expect_equal "revision bump keeps PYKMIP_SHA256" "$sha256_before" "$(dockerfile_arg "$revision_dir" PYKMIP_SHA256)"
 
 if bash "$revision_dir/hack/check-versions.sh" "$revision_dir"; then
@@ -85,6 +95,7 @@ else
 fi
 expect_equal "second revision bump appVersion" '"0.11.0-3"' "$(chart_field "$revision_dir" appVersion)"
 expect_equal "second revision bump chart version" "0.1.2" "$(chart_field "$revision_dir" version)"
+expect_equal "second revision bump deploy image tag" "0.11.0-3" "$(deploy_tag "$revision_dir")"
 
 upstream_dir=$(new_copy upstream)
 sed -e "s/^ARG PYKMIP_VERSION=.*/ARG PYKMIP_VERSION=$fake_version/" \
@@ -102,6 +113,7 @@ else
 fi
 expect_equal "upstream bump appVersion" "\"$fake_version-1\"" "$(chart_field "$upstream_dir" appVersion)"
 expect_equal "upstream bump chart version" "0.2.0" "$(chart_field "$upstream_dir" version)"
+expect_equal "upstream bump deploy image tag" "$fake_version-1" "$(deploy_tag "$upstream_dir")"
 expect_equal "upstream bump PYKMIP_SHA256" "$want_sha256" "$(dockerfile_arg "$upstream_dir" PYKMIP_SHA256)"
 expect_equal "upstream bump keeps PYKMIP_COMMIT" "$fake_commit" "$(dockerfile_arg "$upstream_dir" PYKMIP_COMMIT)"
 
@@ -123,6 +135,7 @@ else
 fi
 expect_equal "failed download keeps appVersion" '"0.11.0-1"' "$(chart_field "$failed_dir" appVersion)"
 expect_equal "failed download keeps chart version" "0.1.0" "$(chart_field "$failed_dir" version)"
+expect_equal "failed download keeps deploy image tag" "0.11.0-1" "$(deploy_tag "$failed_dir")"
 
 if [ "$failures" -ne 0 ]; then
   echo "FAIL $failures check(s) failed" >&2

@@ -106,6 +106,9 @@ jobs:
       - name: Check the image and chart versions
         run: hack/check-versions.sh
 
+      - name: Test the version bump script
+        run: bash test/bump-version-test.sh
+
       - name: hadolint
         run: hadolint Dockerfile
 

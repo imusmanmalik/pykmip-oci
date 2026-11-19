@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Run from the repo root. A new PYKMIP_VERSION in the Dockerfile starts revision 1 and bumps the
 # chart minor version. Any other run bumps the packaging revision and the chart patch version.
+# The image tag in deploy/deployment.yaml follows appVersion.
 # BUMP_TARBALL_CMD replaces the download command. It gets the URL as its last argument and
 # writes the tarball to stdout.
 
@@ -13,8 +14,9 @@ fi
 
 dockerfile=Dockerfile
 chart_file=charts/pykmip/Chart.yaml
+deploy_file=deploy/deployment.yaml
 
-for input_file in "$dockerfile" "$chart_file"; do
+for input_file in "$dockerfile" "$chart_file" "$deploy_file"; do
   if [ ! -f "$input_file" ]; then
     echo "FAIL $input_file not found, run from the repo root" >&2
     exit 1
@@ -37,6 +39,7 @@ pykmip_commit=$(only_line "$dockerfile" 's/^ARG PYKMIP_COMMIT=//p' "ARG PYKMIP_C
 only_line "$dockerfile" 's/^ARG PYKMIP_SHA256=//p' "ARG PYKMIP_SHA256" >/dev/null
 app_version=$(only_line "$chart_file" 's/^appVersion: "\(.*\)"$/\1/p' "quoted appVersion")
 chart_version=$(only_line "$chart_file" 's/^version: //p' "version")
+only_line "$deploy_file" 's|^ *image: ghcr\.io/imusmanmalik/pykmip:||p' "pykmip image" >/dev/null
 
 if ! [[ "$pykmip_version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
   echo "FAIL PYKMIP_VERSION '$pykmip_version' is not a dotted number" >&2
@@ -84,4 +87,5 @@ else
 fi
 
 rewrite "$chart_file" "s/^appVersion: .*/appVersion: \"$new_app_version\"/; s/^version: .*/version: $new_chart_version/"
+rewrite "$deploy_file" "s|^\( *image: ghcr\.io/imusmanmalik/pykmip:\).*|\1$new_app_version|"
 echo "ok   appVersion $app_version -> $new_app_version, chart version $chart_version -> $new_chart_version"

@@ -53,6 +53,16 @@
         "image: (?<depName>kindest/node):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "cert-manager release in the kind test, from its renovate comment",
+      "managerFilePatterns": [
+        "/^test/kind-test\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\n[a-z_]+_version=(?<currentValue>\\S+)"
+      ]
     }
   ],
   "packageRules": [
@@ -73,7 +83,8 @@
         ],
         "fileFilters": [
           "Dockerfile",
-          "charts/pykmip/Chart.yaml"
+          "charts/pykmip/Chart.yaml",
+          "deploy/deployment.yaml"
         ],
         "executionMode": "branch"
       }
@@ -104,7 +115,8 @@
       "description": "CI-only pins. No image or chart bump",
       "matchFileNames": [
         ".github/workflows/**",
-        "test/kind-config.yaml"
+        "test/kind-config.yaml",
+        "test/kind-test.sh"
       ],
       "groupName": "ci dependencies",
       "automerge": true
