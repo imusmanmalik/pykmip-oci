@@ -39,9 +39,11 @@ ADD --checksum=sha256:${PYKMIP_SHA256} \
 
 # Build isolation would download an unpinned setuptools, so the build uses the locked one.
 # The version check stops a commit bump that leaves PYKMIP_VERSION stale.
+# kmip/demos holds a demo TLS key, and the server does not import it.
 RUN /opt/pykmip/bin/python -m pip install --no-build-isolation --no-deps /tmp/pykmip.tar.gz \
  && test "$(/opt/pykmip/bin/python -c 'import kmip; print(kmip.__version__)')" = "${PYKMIP_VERSION}" \
  && /opt/pykmip/bin/python -m pip uninstall -y setuptools pip \
+ && rm -r /opt/pykmip/lib/python3*/site-packages/kmip/demos \
  && find /opt/pykmip -depth -type d -name __pycache__ -exec rm -rf {} + \
  && install -d -o 65532 -g 65532 /var/lib/pykmip /etc/pykmip/policies
 

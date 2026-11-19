@@ -65,6 +65,14 @@ print("absent" if importlib.util.find_spec(sys.argv[1]) is None else "present")'
   expect_equal "python module $absent_module is absent" "absent" "$module_state"
 done
 
+# Upstream ships a demo TLS key in kmip/demos. The CA bundle of certifi has public certs only.
+key_files=$(docker run --rm --entrypoint "$venv_python" "$image" -c '
+import pathlib
+for path in sorted(pathlib.Path("/opt/pykmip").rglob("*")):
+    if path.suffix in (".key", ".pem") and path.parts[-2:] != ("certifi", "cacert.pem"):
+        print(path)') || key_files="run failed"
+expect_equal "no key or pem file under /opt/pykmip" "" "$key_files"
+
 for required_label in \
   org.opencontainers.image.source \
   org.opencontainers.image.revision \
