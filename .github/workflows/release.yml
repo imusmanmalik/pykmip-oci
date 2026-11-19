@@ -2,9 +2,14 @@ name: Release
 
 # Publishes the image tag appVersion and the chart version of Chart.yaml, each only when
 # the registry does not have it yet. A run on versions that are published and complete does nothing.
-# A published tag never changes and is never signed later. If a run fails after a push, use
-# "Re-run failed jobs" on that run within a day. After that, the next run fails in the versions
-# job, and the fix is a new packaging revision (bash hack/bump-version.sh) so a fresh build releases.
+# A published tag never changes and is never signed later. If a run fails after a push, the
+# recovery is "Re-run failed jobs" on that run. For the image job that works for one day, the
+# retention of the digest-* artifacts. After that, the versions job of the next run fails on an
+# image with no signature or no provenance, or a chart with no signature, and the fix is a new
+# packaging revision (bash hack/bump-version.sh) so a fresh build releases.
+# Two states do not fail a later run, so only "Re-run failed jobs" repairs them. One is a failure
+# between the provenance and the SBOM attestations. The other is a failure in the publish job
+# after both artifacts are complete, which leaves the tags and the GitHub Release missing.
 # The cosign identity is this file at refs/heads/main, so a release from any other ref fails.
 
 on:
@@ -190,15 +195,16 @@ jobs:
           # has_provenance <repository> <digest>
           has_provenance() {
             gh attestation verify "oci://ghcr.io/$1@$2" \
-              --owner "$GITHUB_REPOSITORY_OWNER" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --repo "$GITHUB_REPOSITORY" \
+              --cert-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main" \
+              --cert-oidc-issuer https://token.actions.githubusercontent.com \
               --predicate-type https://slsa.dev/provenance/v1 >/dev/null
           }
 
           # incomplete <reference> <what is missing>
           # A published tag never changes and is never signed later, so only a new version can release.
           incomplete() {
-            echo "::error::$1 is published but has no valid $2 of the release workflow. Bump the packaging revision with 'bash hack/bump-version.sh', so a fresh build releases."
+            echo "::error::$1 is published but has no valid $2 of the release workflow. Bump the packaging revision with 'bash hack/bump-version.sh', so a fresh build releases. If the log above shows a network or registry error, re-run this job and do not bump."
             failed=true
           }
 
