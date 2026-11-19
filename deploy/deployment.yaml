@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pykmip
+  labels:
+    app.kubernetes.io/name: pykmip
+spec:
+  replicas: 1
+  # SQLite on a ReadWriteOnce volume allows one writer, so the old pod stops first.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pykmip
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pykmip
+    spec:
+      automountServiceAccountToken: false
+      # The server takes up to 10 seconds to exit after SIGTERM.
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Makes the data volume and the TLS key readable for the server user.
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pykmip
+          image: ghcr.io/imusmanmalik/pykmip:0.11.0-1
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: kmip
+              containerPort: 5696
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: kmip
+          livenessProbe:
+            tcpSocket:
+              port: kmip
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pykmip/server.conf
+              subPath: server.conf
+              readOnly: true
+            - name: tls
+              mountPath: /etc/pykmip/tls
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/pykmip
+            # The server writes its log file under /tmp.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: pykmip
+        - name: tls
+          secret:
+            secretName: pykmip-tls
+            defaultMode: 0440
+        - name: data
+          persistentVolumeClaim:
+            claimName: pykmip
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

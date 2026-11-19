@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pykmip
+  labels:
+    app.kubernetes.io/name: pykmip
+data:
+  # The server reads this file only at start, so restart the pod after a change.
+  server.conf: |
+    [server]
+    hostname=0.0.0.0
+    port=5696
+    certificate_path=/etc/pykmip/tls/tls.crt
+    key_path=/etc/pykmip/tls/tls.key
+    ca_path=/etc/pykmip/tls/ca.crt
+    auth_suite=TLS1.2
+    enable_tls_client_auth=True
+    policy_path=/etc/pykmip/policies
+    database_path=/var/lib/pykmip/pykmip.db
+    logging_level=INFO

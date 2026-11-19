@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pykmip
+  labels:
+    app.kubernetes.io/name: pykmip
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pykmip
+  policyTypes:
+    - Ingress
+  # No from list, so every source may connect to the KMIP port and no other port.
+  ingress:
+    - ports:
+        - port: kmip
+          protocol: TCP
