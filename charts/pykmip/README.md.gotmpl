@@ -1,0 +1,29 @@
+# {{ template "chart.name" . }}
+
+{{ template "chart.description" . }}
+
+The chart runs one replica of the upstream PyKMIP server with a SQLite database on a PersistentVolumeClaim. It needs Kubernetes `{{ template "chart.kubeVersion" . }}`.
+
+## Install
+
+The server needs a TLS Secret with the keys `tls.crt`, `tls.key` and `ca.crt`. Clients must present a certificate that `ca.crt` signed.
+
+```sh
+helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip --set tls.existingSecret=pykmip-tls
+```
+
+With cert-manager, the chart creates the server certificate from an issuer.
+
+```sh
+helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip \
+  --set tls.certManager.enabled=true \
+  --set tls.certManager.issuerRef.name=my-ca-issuer
+```
+
+## Limits
+
+- The Service is IPv4 only, because the server binds IPv4 only.
+- The server takes up to 10 seconds to exit after SIGTERM, so `terminationGracePeriodSeconds` defaults to 15.
+- The server reads the TLS files at start. Restart the pod after a certificate renewal.
+
+{{ template "chart.valuesSection" . }}

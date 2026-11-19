@@ -1,0 +1,80 @@
+# -- Overrides the chart name in resource names and labels.
+nameOverride: ""
+# -- Overrides the full resource name.
+fullnameOverride: ""
+
+image:
+  # -- Image repository.
+  repository: ghcr.io/imusmanmalik/pykmip
+  # -- Image tag. Defaults to the chart appVersion.
+  tag: ""
+  # -- Image digest, for example `sha256:...`. When set, the chart ignores `image.tag`.
+  digest: ""
+  # -- Image pull policy.
+  pullPolicy: IfNotPresent
+
+tls:
+  # -- Name of an existing Secret with the keys `tls.crt`, `tls.key` and `ca.crt`. Set this or enable `tls.certManager`, not both.
+  existingSecret: ""
+  certManager:
+    # -- Creates a cert-manager Certificate for the server. The issuer must write `ca.crt` to the Secret, as the CA issuer does.
+    enabled: false
+    # -- Issuer that signs the server certificate. `name` is required when `tls.certManager.enabled` is true.
+    issuerRef:
+      group: cert-manager.io
+      kind: Issuer
+      name: ""
+    # -- Extra DNS names for the server certificate. The Service DNS names are always included.
+    dnsNames: []
+    # -- Lifetime of the server certificate.
+    duration: 2160h
+
+server:
+  # -- Checks that a client certificate has the clientAuth extended key usage. The server requires a client certificate signed by `ca.crt` in both cases.
+  enableTlsClientAuth: true
+  # -- Server log level. One of `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`.
+  logLevel: INFO
+  # -- Extra `key=value` settings for the `[server]` section of `server.conf`.
+  extraConfig: {}
+
+persistence:
+  # -- Stores the SQLite database on a PersistentVolumeClaim. When false, the keys are lost on pod restart.
+  enabled: true
+  # -- Size of the PersistentVolumeClaim.
+  size: 1Gi
+  # -- StorageClass of the PersistentVolumeClaim. Empty uses the cluster default.
+  storageClass: ""
+  # -- Name of an existing PersistentVolumeClaim to use. The chart then creates no claim.
+  existingClaim: ""
+
+service:
+  # -- Service type.
+  type: ClusterIP
+  # -- Service port. The container always listens on 5696.
+  port: 5696
+
+networkPolicy:
+  # -- Creates a NetworkPolicy that limits ingress to the KMIP port.
+  enabled: false
+  # -- NetworkPolicy peers that may connect to the KMIP port. Empty allows every source.
+  ingressFrom: []
+
+# -- Container resource requests and limits.
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+
+# -- Node selector for the pod.
+nodeSelector: {}
+# -- Tolerations for the pod.
+tolerations: []
+# -- Affinity for the pod.
+affinity: {}
+# -- Extra annotations for the pod.
+podAnnotations: {}
+# -- Extra labels for the pod.
+podLabels: {}
+
+# -- Seconds the pod gets to stop. The server takes up to 10 seconds to exit after SIGTERM.
+terminationGracePeriodSeconds: 15

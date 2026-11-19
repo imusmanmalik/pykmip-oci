@@ -1,0 +1,27 @@
+{{- if .Values.tls.certManager.enabled }}
+{{- $fullname := include "pykmip.fullname" . }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "pykmip.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "pykmip.tlsSecretName" . }}
+  duration: {{ .Values.tls.certManager.duration }}
+  usages:
+    - server auth
+  dnsNames:
+    - {{ $fullname }}
+    - {{ $fullname }}.{{ .Release.Namespace }}
+    - {{ $fullname }}.{{ .Release.Namespace }}.svc
+    - {{ $fullname }}.{{ .Release.Namespace }}.svc.cluster.local
+    {{- range .Values.tls.certManager.dnsNames }}
+    - {{ . | quote }}
+    {{- end }}
+  issuerRef:
+    group: {{ .Values.tls.certManager.issuerRef.group }}
+    kind: {{ .Values.tls.certManager.issuerRef.kind }}
+    name: {{ required "set tls.certManager.issuerRef.name" .Values.tls.certManager.issuerRef.name }}
+{{- end }}

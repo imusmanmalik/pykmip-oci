@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "pykmip.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "pykmip.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  # The server binds IPv4 only.
+  ipFamilyPolicy: SingleStack
+  ipFamilies:
+    - IPv4
+  ports:
+    - name: kmip
+      port: {{ .Values.service.port }}
+      targetPort: kmip
+      protocol: TCP
+  selector:
+    {{- include "pykmip.selectorLabels" . | nindent 4 }}

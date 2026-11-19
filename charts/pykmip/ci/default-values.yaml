@@ -1,0 +1,11 @@
+# The kind test installs cert-manager and this CA ClusterIssuer before the chart.
+tls:
+  certManager:
+    enabled: true
+    issuerRef:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: pykmip-test-ca
+    # The Service DNS names are added by the chart, because the release name is random.
+    dnsNames:
+      - localhost

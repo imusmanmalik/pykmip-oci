@@ -1,0 +1,5 @@
+The KMIP server listens on {{ include "pykmip.fullname" . }}.{{ .Release.Namespace }}.svc port {{ .Values.service.port }}.
+
+Clients must present a certificate signed by ca.crt in the Secret {{ include "pykmip.tlsSecretName" . }}.
+
+The pod takes up to 10 seconds to stop, because the server exits only after its serve loop times out.
