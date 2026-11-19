@@ -89,16 +89,6 @@
       "groupName": null
     },
     {
-      "description": "Keeps the cap of requirements.in, because PyKMIP imports paths that cryptography 48 removes",
-      "matchManagers": [
-        "pip-compile"
-      ],
-      "matchPackageNames": [
-        "cryptography"
-      ],
-      "allowedVersions": "<48"
-    },
-    {
       "description": "The dockerfile manager reads the apt pins and needs the suite of the build base",
       "matchManagers": [
         "dockerfile"
