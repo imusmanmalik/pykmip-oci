@@ -50,7 +50,7 @@ helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip \
 | podLabels | object | `{}` | Extra labels for the pod. |
 | resources | object | `{"requests":{"cpu":"10m","memory":"64Mi"}}` | Container resource requests and limits. |
 | server.enableTlsClientAuth | bool | `true` | Checks that a client certificate has the clientAuth extended key usage. The server requires a client certificate signed by `ca.crt` in both cases. |
-| server.extraConfig | object | `{}` | Extra `key=value` settings for the `[server]` section of `server.conf`. An entry replaces the chart default for the same key. |
+| server.extraConfig | object | `{}` | Extra `key=value` settings for the `[server]` section of `server.conf`. An entry replaces the chart default for the same key. The chart fails on `hostname`, `port`, `certificate_path`, `key_path`, `ca_path`, `policy_path` and `database_path` in upper or lower case, because the Service, the probes and the mounts depend on them. |
 | server.logLevel | string | `"INFO"` | Server log level. One of `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. |
 | service.port | int | `5696` | Service port. The container always listens on 5696. |
 | service.type | string | `"ClusterIP"` | Service type. |

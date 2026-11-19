@@ -10,9 +10,15 @@
   "database_path" "/var/lib/pykmip/pykmip.db"
   "logging_level" .Values.server.logLevel
 }}
-{{- /* A duplicate key stops the server at start, so extraConfig replaces a default. */}}
+{{- /* The Service, the probes and the volume mounts use these values, so extraConfig must not change them. */}}
+{{- $reserved := list "hostname" "port" "certificate_path" "key_path" "ca_path" "policy_path" "database_path" }}
+{{- /* ConfigParser lowercases keys, and a duplicate key stops the server at start, so extraConfig replaces a default. */}}
 {{- range $key, $value := .Values.server.extraConfig }}
-{{- $_ := set $server $key $value }}
+{{- $option := lower $key }}
+{{- if has $option $reserved }}
+{{- fail (printf "server.extraConfig must not set %s, because the chart manages it. Reserved keys are %s" $key (join ", " $reserved)) }}
+{{- end }}
+{{- $_ := set $server $option $value }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
