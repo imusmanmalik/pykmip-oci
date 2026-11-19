@@ -45,6 +45,14 @@ RUN /opt/pykmip/bin/python -m pip install --no-build-isolation --no-deps /tmp/py
  && find /opt/pykmip -depth -type d -name __pycache__ -exec rm -rf {} + \
  && install -d -o 65532 -g 65532 /var/lib/pykmip /etc/pykmip/policies
 
+# The KMIP client for the container tests. It stays before runtime, so runtime is the default target.
+FROM build AS test
+
+COPY test/kmip_round_trip.py /opt/test/kmip_round_trip.py
+
+USER 65532:65532
+ENTRYPOINT ["/opt/pykmip/bin/python", "/opt/test/kmip_round_trip.py"]
+
 FROM ${RUNTIME_BASE}@${RUNTIME_DIGEST} AS runtime
 
 ARG RUNTIME_BASE

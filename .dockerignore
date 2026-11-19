@@ -2,3 +2,4 @@
 !build-requirements.txt
 !requirements.txt
 !entrypoint.py
+!test/kmip_round_trip.py
