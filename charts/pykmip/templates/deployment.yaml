@@ -52,12 +52,18 @@ spec:
             - name: kmip
               containerPort: 5696
               protocol: TCP
+          # A TCP probe makes the server log a failed TLS handshake, so the probes read the socket table.
+          # They pass when a socket listens (state 0A) on port 5696. The table has the port in hex.
           readinessProbe:
-            tcpSocket:
-              port: kmip
+            {{- include "pykmip.listenProbe" . | nindent 12 }}
+            initialDelaySeconds: 2
+            periodSeconds: 10
+            timeoutSeconds: 5
           livenessProbe:
-            tcpSocket:
-              port: kmip
+            {{- include "pykmip.listenProbe" . | nindent 12 }}
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
           {{- with .Values.resources }}
           resources:
             {{- toYaml . | nindent 12 }}

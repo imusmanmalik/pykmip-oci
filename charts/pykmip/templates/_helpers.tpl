@@ -48,3 +48,19 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- required "set tls.existingSecret, or set tls.certManager.enabled to true" .Values.tls.existingSecret }}
 {{- end }}
 {{- end }}
+
+{{- define "pykmip.listenProbe" -}}
+exec:
+  command:
+    - /opt/pykmip/bin/python
+    - -I
+    - -c
+    - |
+      import sys
+      for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+          for line in open(table):
+              fields = line.split()
+              if fields[1].endswith(":%04X" % 5696) and fields[3] == "0A":
+                  sys.exit(0)
+      sys.exit(1)
+{{- end }}
