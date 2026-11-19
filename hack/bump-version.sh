@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Run from the repo root. A new PYKMIP_VERSION in the Dockerfile starts revision 1 and bumps the
 # chart minor version. Any other run bumps the packaging revision and the chart patch version.
+# Every run sets PYKMIP_SHA256 from the tarball of PYKMIP_COMMIT, so a commit-only change gets its hash.
 # The image tag in deploy/deployment.yaml follows appVersion.
 # BUMP_TARBALL_CMD replaces the download command. It gets the URL as its last argument and
 # writes the tarball to stdout.
@@ -76,15 +77,15 @@ if [ "$pykmip_version" = "$app_upstream" ]; then
 else
   new_app_version=$pykmip_version-1
   new_chart_version=$chart_major.$((chart_minor + 1)).0
-
-  tarball_url=https://github.com/OpenKMIP/PyKMIP/archive/$pykmip_commit.tar.gz
-  read -r -a tarball_cmd <<<"${BUMP_TARBALL_CMD:-curl -fsSL --retry 3 --retry-all-errors}"
-  # pipefail stops the script here on a failed download, before any file changes.
-  tarball_sha256=$("${tarball_cmd[@]}" "$tarball_url" | sha256sum)
-  tarball_sha256=${tarball_sha256%% *}
-  rewrite "$dockerfile" "s/^ARG PYKMIP_SHA256=.*/ARG PYKMIP_SHA256=$tarball_sha256/"
-  echo "ok   PYKMIP_SHA256 $tarball_sha256 from $tarball_url"
 fi
+
+tarball_url=https://github.com/OpenKMIP/PyKMIP/archive/$pykmip_commit.tar.gz
+read -r -a tarball_cmd <<<"${BUMP_TARBALL_CMD:-curl -fsSL --retry 3 --retry-all-errors}"
+# pipefail stops the script here on a failed download, before any file changes.
+tarball_sha256=$("${tarball_cmd[@]}" "$tarball_url" | sha256sum)
+tarball_sha256=${tarball_sha256%% *}
+rewrite "$dockerfile" "s/^ARG PYKMIP_SHA256=.*/ARG PYKMIP_SHA256=$tarball_sha256/"
+echo "ok   PYKMIP_SHA256 $tarball_sha256 from $tarball_url"
 
 rewrite "$chart_file" "s/^appVersion: .*/appVersion: \"$new_app_version\"/; s/^version: .*/version: $new_chart_version/"
 rewrite "$deploy_file" "s|^\( *image: ghcr\.io/imusmanmalik/pykmip:\).*|\1$new_app_version|"

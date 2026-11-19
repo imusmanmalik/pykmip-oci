@@ -8,7 +8,7 @@ ARG RUNTIME_DIGEST=sha256:6c4cb3bfa4b555429dd19541796a6ba6b30c84675b460bd0bd5072
 # renovate: datasource=github-tags depName=OpenKMIP/PyKMIP
 ARG PYKMIP_VERSION=0.11.0
 ARG PYKMIP_COMMIT=ac56700c254b8070f48f54a3fdcf14a94dc0e409
-# Hash of the commit tarball. Update it together with PYKMIP_COMMIT.
+# Hash of the commit tarball. hack/bump-version.sh sets it from PYKMIP_COMMIT.
 ARG PYKMIP_SHA256=cff605f9c08f9d8ee87d061519e957e9e2acdaeb12771974c888d6eb2ae0e339
 
 FROM ${BUILD_BASE}@${BUILD_DIGEST} AS build

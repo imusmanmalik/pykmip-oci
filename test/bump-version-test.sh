@@ -69,10 +69,16 @@ deploy_tag() {
   sed -n 's|^ *image: ghcr\.io/imusmanmalik/pykmip:||p' "$1/$deploy_file"
 }
 
-# The download must not run on a revision bump, so the stub fails the script if it does.
+# url_sha256 <commit>. The stub prints its last argument, the URL, so the hash proves which URL the script asked for.
+url_sha256() {
+  local sha256
+  sha256=$(printf '%s' "https://github.com/OpenKMIP/PyKMIP/archive/$1.tar.gz" | sha256sum)
+  echo "${sha256%% *}"
+}
+
 revision_dir=$(new_copy revision)
-sha256_before=$(dockerfile_arg "$revision_dir" PYKMIP_SHA256)
-if BUMP_TARBALL_CMD=false run_bump "$revision_dir"; then
+tracked_commit=$(dockerfile_arg "$revision_dir" PYKMIP_COMMIT)
+if BUMP_TARBALL_CMD="printf %s" run_bump "$revision_dir"; then
   pass "revision bump runs"
 else
   fail "revision bump exits with an error"
@@ -80,7 +86,7 @@ fi
 expect_equal "revision bump appVersion" '"0.11.0-2"' "$(chart_field "$revision_dir" appVersion)"
 expect_equal "revision bump chart version" "0.1.1" "$(chart_field "$revision_dir" version)"
 expect_equal "revision bump deploy image tag" "0.11.0-2" "$(deploy_tag "$revision_dir")"
-expect_equal "revision bump keeps PYKMIP_SHA256" "$sha256_before" "$(dockerfile_arg "$revision_dir" PYKMIP_SHA256)"
+expect_equal "revision bump PYKMIP_SHA256" "$(url_sha256 "$tracked_commit")" "$(dockerfile_arg "$revision_dir" PYKMIP_SHA256)"
 
 if bash "$revision_dir/hack/check-versions.sh" "$revision_dir"; then
   pass "check-versions passes after the revision bump"
@@ -88,7 +94,7 @@ else
   fail "check-versions fails after the revision bump"
 fi
 
-if BUMP_TARBALL_CMD=false run_bump "$revision_dir"; then
+if BUMP_TARBALL_CMD="printf %s" run_bump "$revision_dir"; then
   pass "second revision bump runs"
 else
   fail "second revision bump exits with an error"
@@ -97,15 +103,26 @@ expect_equal "second revision bump appVersion" '"0.11.0-3"' "$(chart_field "$rev
 expect_equal "second revision bump chart version" "0.1.2" "$(chart_field "$revision_dir" version)"
 expect_equal "second revision bump deploy image tag" "0.11.0-3" "$(deploy_tag "$revision_dir")"
 
+# A new commit with the same version is a revision bump, and the hash must follow the new commit.
+commit_dir=$(new_copy commit-only)
+sed -e "s/^ARG PYKMIP_COMMIT=.*/ARG PYKMIP_COMMIT=$fake_commit/" \
+  "$commit_dir/Dockerfile" >"$commit_dir/Dockerfile.new"
+mv "$commit_dir/Dockerfile.new" "$commit_dir/Dockerfile"
+if BUMP_TARBALL_CMD="printf %s" run_bump "$commit_dir"; then
+  pass "commit-only bump runs"
+else
+  fail "commit-only bump exits with an error"
+fi
+expect_equal "commit-only bump appVersion" '"0.11.0-2"' "$(chart_field "$commit_dir" appVersion)"
+expect_equal "commit-only bump chart version" "0.1.1" "$(chart_field "$commit_dir" version)"
+expect_equal "commit-only bump PYKMIP_SHA256" "$(url_sha256 "$fake_commit")" "$(dockerfile_arg "$commit_dir" PYKMIP_SHA256)"
+expect_equal "commit-only bump keeps PYKMIP_COMMIT" "$fake_commit" "$(dockerfile_arg "$commit_dir" PYKMIP_COMMIT)"
+
 upstream_dir=$(new_copy upstream)
 sed -e "s/^ARG PYKMIP_VERSION=.*/ARG PYKMIP_VERSION=$fake_version/" \
   -e "s/^ARG PYKMIP_COMMIT=.*/ARG PYKMIP_COMMIT=$fake_commit/" \
   "$upstream_dir/Dockerfile" >"$upstream_dir/Dockerfile.new"
 mv "$upstream_dir/Dockerfile.new" "$upstream_dir/Dockerfile"
-# The stub prints its last argument, the URL, so the hash proves which URL the script asked for.
-tarball_url=https://github.com/OpenKMIP/PyKMIP/archive/$fake_commit.tar.gz
-want_sha256=$(printf '%s' "$tarball_url" | sha256sum)
-want_sha256=${want_sha256%% *}
 if BUMP_TARBALL_CMD="printf %s" run_bump "$upstream_dir"; then
   pass "upstream bump runs"
 else
@@ -114,7 +131,7 @@ fi
 expect_equal "upstream bump appVersion" "\"$fake_version-1\"" "$(chart_field "$upstream_dir" appVersion)"
 expect_equal "upstream bump chart version" "0.2.0" "$(chart_field "$upstream_dir" version)"
 expect_equal "upstream bump deploy image tag" "$fake_version-1" "$(deploy_tag "$upstream_dir")"
-expect_equal "upstream bump PYKMIP_SHA256" "$want_sha256" "$(dockerfile_arg "$upstream_dir" PYKMIP_SHA256)"
+expect_equal "upstream bump PYKMIP_SHA256" "$(url_sha256 "$fake_commit")" "$(dockerfile_arg "$upstream_dir" PYKMIP_SHA256)"
 expect_equal "upstream bump keeps PYKMIP_COMMIT" "$fake_commit" "$(dockerfile_arg "$upstream_dir" PYKMIP_COMMIT)"
 
 if bash "$upstream_dir/hack/check-versions.sh" "$upstream_dir"; then
@@ -125,17 +142,16 @@ fi
 
 # A failed download must stop the script before it writes any file.
 failed_dir=$(new_copy failed-download)
-sed -e "s/^ARG PYKMIP_VERSION=.*/ARG PYKMIP_VERSION=$fake_version/" \
-  "$failed_dir/Dockerfile" >"$failed_dir/Dockerfile.new"
-mv "$failed_dir/Dockerfile.new" "$failed_dir/Dockerfile"
+sha256_before=$(dockerfile_arg "$failed_dir" PYKMIP_SHA256)
 if BUMP_TARBALL_CMD=false run_bump "$failed_dir" 2>/dev/null; then
-  fail "upstream bump with a failed download exits 0"
+  fail "bump with a failed download exits 0"
 else
-  pass "upstream bump with a failed download exits with an error"
+  pass "bump with a failed download exits with an error"
 fi
 expect_equal "failed download keeps appVersion" '"0.11.0-1"' "$(chart_field "$failed_dir" appVersion)"
 expect_equal "failed download keeps chart version" "0.1.0" "$(chart_field "$failed_dir" version)"
 expect_equal "failed download keeps deploy image tag" "0.11.0-1" "$(deploy_tag "$failed_dir")"
+expect_equal "failed download keeps PYKMIP_SHA256" "$sha256_before" "$(dockerfile_arg "$failed_dir" PYKMIP_SHA256)"
 
 if [ "$failures" -ne 0 ]; then
   echo "FAIL $failures check(s) failed" >&2

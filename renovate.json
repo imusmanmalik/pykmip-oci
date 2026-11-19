@@ -19,6 +19,7 @@
   "gitAuthor": "imusmanmalik <usmanmalik@engineer.com>",
   "platformCommit": "enabled",
   "platformAutomerge": true,
+  "rebaseWhen": "auto",
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "osvVulnerabilityAlerts": true,
@@ -53,6 +54,18 @@
         "BUILDKIT_IMAGE: (?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
         "image: (?<depName>kindest/node):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Renovate image of the Renovate workflow, as version@digest",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/renovate\\.yml$/"
+      ],
+      "matchStrings": [
+        "renovate-version: (?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "ghcr.io/renovatebot/renovate",
       "datasourceTemplate": "docker"
     },
     {
@@ -121,6 +134,24 @@
       ],
       "groupName": "ci dependencies",
       "automerge": true
+    },
+    {
+      "description": "The kind node image must move together with KIND_VERSION in the test workflow, and Renovate does not track that variable. So it gets its own branch and a person merges it",
+      "matchPackageNames": [
+        "kindest/node"
+      ],
+      "groupName": "kind node image",
+      "automerge": false
+    },
+    {
+      "description": "The github-actions manager reads renovate-version too, but it keeps the digest in the version. The regex manager tracks it instead",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/renovatebot/renovate"
+      ],
+      "enabled": false
     },
     {
       "description": "The Dockerfile frontend does not change the image content, so it gets no bump",
