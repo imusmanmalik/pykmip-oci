@@ -3,7 +3,7 @@
 ARG BUILD_BASE=debian:trixie-slim
 ARG BUILD_DIGEST=sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG RUNTIME_BASE=gcr.io/distroless/python3-debian13:nonroot
-ARG RUNTIME_DIGEST=sha256:a776eb5b6be753e3b29c1c45ddb7c4f1c1f813c35089f9598686d2b3b2e984ec
+ARG RUNTIME_DIGEST=sha256:ea9e345788506e3b546f48ac256f461ab4c98bd08360878ae27fb1ec500304f0
 
 # renovate: datasource=github-tags depName=OpenKMIP/PyKMIP
 ARG PYKMIP_VERSION=0.11.0
