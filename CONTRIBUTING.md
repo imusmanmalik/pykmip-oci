@@ -14,7 +14,7 @@ fix: keep pvc on helm uninstall
 
 Every commit must be signed, because branch protection on `main` refuses unsigned commits. Set up a GPG or SSH signing key once with `git config commit.gpgsign true` and your key, then check a commit with `git log --show-signature -1`. GitHub shows the commit as "Verified" when it knows the key.
 
-History on `main` stays linear, so a PR gets squashed or rebased, never merged with a merge commit.
+History on `main` stays linear, and every PR gets squash-merged, so GitHub signs the commit that lands on `main`.
 
 ## Pull requests
 
@@ -120,7 +120,7 @@ These settings live in GitHub, not in the repo.
 - Add the Actions secret `DOCKERHUB_TOKEN`. It is a Docker Hub personal access token of the account `immalik` with the Read & Write scope, and the release workflow pushes and signs the Docker Hub copy with it. Create the public repository `immalik/pykmip` on Docker Hub before the first release, because a push would create it with the default privacy of the account.
 - The Artifact Hub repository `pykmip-oci` lists the chart from `oci://ghcr.io/imusmanmalik/charts/pykmip`. Its repository ID is in `artifacthub-repo.yml`. The chart job pushes that file as the `artifacthub.io` tag, so Artifact Hub labels the chart as from a verified publisher.
 - Turn on "Allow auto-merge" in the repo settings, because Renovate uses GitHub auto-merge.
-- Protect `main` with the required status checks `Lint`, `Test (amd64)` and `Test (arm64)`, and turn on "Require branches to be up to date before merging". Then GitHub holds the second of two automerge PRs until Renovate rebases it with a fresh bump. Require signed commits and linear history, and block force pushes. Renovate commits through the API, so GitHub signs them.
+- Protect `main` with the required status checks `Lint`, `Test (amd64)` and `Test (arm64)`, and turn on "Require branches to be up to date before merging". Then GitHub holds the second of two automerge PRs until Renovate rebases it with a fresh bump. Require signed commits and linear history, and block force pushes. Renovate commits with the PAT, and those commits are unsigned. They reach `main` only through a squash merge, which GitHub signs.
 - Turn on "Do not allow bypassing the above settings" in the same branch protection rule. Without it, the owner token can merge past the required checks.
 - GHCR links the packages `pykmip` and `charts/pykmip` to this public repo, so they are public from the first release. The dry-run packages stay private.
 - Turn on private vulnerability reporting under the repo's code security settings, so [SECURITY.md](SECURITY.md) works.
