@@ -5,12 +5,21 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/imusmanmalik/pykmip-oci/badge)](https://scorecard.dev/viewer/?uri=github.com/imusmanmalik/pykmip-oci)
 [![License](https://img.shields.io/github/license/imusmanmalik/pykmip-oci)](LICENSE)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/pykmip-oci)](https://artifacthub.io/packages/search?repo=pykmip-oci)
+[![Docker Hub](https://img.shields.io/docker/pulls/immalik/pykmip?label=docker%20hub)](https://hub.docker.com/r/immalik/pykmip)
 
 The upstream [PyKMIP](https://github.com/OpenKMIP/PyKMIP) KMIP server, packaged for test and lab use only. It is not a production key manager. Use it to give something like ceph-csi KMIP encryption a key server in a lab cluster or a CI job, and throw it away afterwards.
 
-From PyKMIP `0.11.0`, with no source patches, the repo builds a multi-arch distroless image `ghcr.io/imusmanmalik/pykmip`, with a copy on Docker Hub as `docker.io/immalik/pykmip`, a Helm chart `oci://ghcr.io/imusmanmalik/charts/pykmip` and plain Kubernetes manifests in `deploy/`. The image runs as UID 65532 on a read-only root filesystem, and the server asks for a client certificate on every connection. Each release is signed with cosign keyless and has SLSA provenance and SBOM attestations. The GitHub Release has the SPDX and CycloneDX SBOM files.
+From PyKMIP `0.11.0`, with no source patches, the repo builds a multi-arch distroless image for amd64 and arm64, a Helm chart and plain Kubernetes manifests. The image runs as UID 65532 on a read-only root filesystem, and the server asks for a client certificate on every connection. Each release is signed with cosign keyless and has SLSA provenance and SBOM attestations. The GitHub Release has the SPDX and CycloneDX SBOM files.
 
 This project is not affiliated with, endorsed by or sponsored by OpenKMIP or the PyKMIP authors. It is Apache-2.0 licensed, and [NOTICE](NOTICE) names the upstream copyright.
+
+## Where to get it
+
+- The image is `ghcr.io/imusmanmalik/pykmip:<tag>`.
+- Docker Hub has the same image as [`immalik/pykmip:<tag>`](https://hub.docker.com/r/immalik/pykmip), with the same digest and its own signature. Use it in place of the GHCR name in any command below.
+- The Helm chart is `oci://ghcr.io/imusmanmalik/charts/pykmip`, also listed on [Artifact Hub](https://artifacthub.io/packages/search?repo=pykmip-oci).
+- The kustomize manifests are in `deploy/`.
+- The [GitHub Releases](https://github.com/imusmanmalik/pykmip-oci/releases) list every image tag and chart version with its digest.
 
 ## What it is not
 
