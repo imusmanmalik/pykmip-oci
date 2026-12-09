@@ -1,3 +1,0 @@
-# The glibc OUTPUT_CHARSET escalation needs a setuid binary, and the distroless base has none.
-# The entry expires, so CI fails again if distroless has not shipped glibc 2.41-12+deb13u6 by then.
-CVE-2026-136270 exp:2026-12-23
