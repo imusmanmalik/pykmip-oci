@@ -15,7 +15,7 @@ This project is not affiliated with, endorsed by or sponsored by OpenKMIP or the
 
 - There is no HA. The chart runs one replica with the `Recreate` strategy, because the server keeps every key in one SQLite file on a ReadWriteOnce volume.
 - There is no HSM. Key material sits in that SQLite file.
-- The server binds IPv4 only, so IPv6-only clusters are not supported. The Service is `SingleStack` IPv4. The upstream issue is [OpenKMIP/PyKMIP#711](https://github.com/OpenKMIP/PyKMIP/issues/711).
+- The server binds IPv4 only, so IPv6-only clusters are not supported. The Service is `SingleStack` IPv4. The upstream issue is [OpenKMIP/PyKMIP#711](https://github.com/OpenKMIP/PyKMIP/issues/711), and [OpenKMIP/PyKMIP#745](https://github.com/OpenKMIP/PyKMIP/pull/745) adds IPv6 bind support.
 - The pod is slow to stop. The server exits only after its serve loop times out, which takes up to about 10 seconds after SIGTERM, so the grace period is 15 seconds.
 - The server reads its TLS files once at start. A cert-manager renewal needs a pod restart, for example `kubectl -n pykmip rollout restart deployment/pykmip`.
 - `helm uninstall` keeps the PersistentVolumeClaim, because it holds the keys. Delete it by hand with `kubectl -n pykmip delete pvc pykmip`, or install with `persistence.keepOnUninstall=false`.
