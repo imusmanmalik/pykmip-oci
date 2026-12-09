@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 
 ARG BUILD_BASE=debian:trixie-slim
-ARG BUILD_DIGEST=sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+ARG BUILD_DIGEST=sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG RUNTIME_BASE=gcr.io/distroless/python3-debian13:nonroot
-ARG RUNTIME_DIGEST=sha256:6c4cb3bfa4b555429dd19541796a6ba6b30c84675b460bd0bd5072f7d5bdae71
+ARG RUNTIME_DIGEST=sha256:a776eb5b6be753e3b29c1c45ddb7c4f1c1f813c35089f9598686d2b3b2e984ec
 
 # renovate: datasource=github-tags depName=OpenKMIP/PyKMIP
 ARG PYKMIP_VERSION=0.11.0

@@ -7,7 +7,7 @@
 
 The upstream [PyKMIP](https://github.com/OpenKMIP/PyKMIP) KMIP server, packaged for test and lab use only. It is not a production key manager. Use it to give something like ceph-csi KMIP encryption a key server in a lab cluster or a CI job, and throw it away afterwards.
 
-From PyKMIP `0.11.0`, with no source patches, the repo builds a multi-arch distroless image `ghcr.io/imusmanmalik/pykmip`, a Helm chart `oci://ghcr.io/imusmanmalik/charts/pykmip` and plain Kubernetes manifests in `deploy/`. The image runs as UID 65532 on a read-only root filesystem, and the server asks for a client certificate on every connection. Each release is signed with cosign keyless and has SLSA provenance and SBOM attestations. The GitHub Release has the SPDX and CycloneDX SBOM files.
+From PyKMIP `0.11.0`, with no source patches, the repo builds a multi-arch distroless image `ghcr.io/imusmanmalik/pykmip`, with a copy on Docker Hub as `docker.io/immalik/pykmip`, a Helm chart `oci://ghcr.io/imusmanmalik/charts/pykmip` and plain Kubernetes manifests in `deploy/`. The image runs as UID 65532 on a read-only root filesystem, and the server asks for a client certificate on every connection. Each release is signed with cosign keyless and has SLSA provenance and SBOM attestations. The GitHub Release has the SPDX and CycloneDX SBOM files.
 
 This project is not affiliated with, endorsed by or sponsored by OpenKMIP or the PyKMIP authors. It is Apache-2.0 licensed, and [NOTICE](NOTICE) names the upstream copyright.
 
@@ -164,6 +164,8 @@ gh attestation verify "oci://ghcr.io/imusmanmalik/pykmip@$IMAGE_DIGEST" \
   --predicate-type https://slsa.dev/provenance/v1
 ```
 
+The Docker Hub copy `docker.io/immalik/pykmip` has the same digest and its own signature from the same workflow. To check it, put `docker.io/immalik/pykmip` in place of `ghcr.io/imusmanmalik/pykmip` in the image commands above. GitHub stores the provenance by digest, so `gh attestation verify` works with either name.
+
 To pin the chart to the image you checked, install with `--set image.digest="$IMAGE_DIGEST"`.
 
 ## Versioning
@@ -199,13 +201,15 @@ The release workflow publishes the image tag from `appVersion` and the chart ver
 
 If a release run fails after a push, use "Re-run failed jobs" on that run. For the image job that works for one day, because the `digest-*` artifacts are kept for one day. After that, the versions job of the next run stops with an error on an image with no signature or no provenance, or on a chart with no signature. The fix is a new packaging revision with `bash hack/bump-version.sh` in a PR, so a fresh build releases. If that error follows a network or registry failure, re-run instead of bumping.
 
-Two failures leave no error for a later run to find, so only a re-run repairs them. One is a failure between the provenance and the SBOM attestations. The other is a failure in the publish job after both artifacts are complete, which leaves the git tags and the GitHub Release missing. Re-run a failed release before you merge anything else that starts a release, because a newer run sees the complete image and skips its tag and its GitHub Release.
+Two failures leave no error for a later run to find, so only a re-run repairs them. One is a failure between the provenance and the SBOM attestations. The other is a failure in the publish job after both artifacts are complete, which leaves the git tags and the GitHub Release missing. A failed Docker Hub job also holds back the tags and the GitHub Release. Its re-run needs no artifact, so it works at any time. Re-run a failed release before you merge anything else that starts a release, because a newer run sees the complete image and skips its tag and its GitHub Release.
 
 ## Owner setup
 
 These settings live in GitHub, not in the repo.
 
 - Add the Actions secret `RENOVATE_TOKEN`. It must be a fine-grained personal access token with repository access limited to this one repo, because a merge made with `GITHUB_TOKEN` does not start the release workflow. A token limited to one repo cannot touch the other repos of the account. The [Renovate GitHub platform docs](https://docs.renovatebot.com/modules/platform/github/) list the permissions of a fine-grained token. They are read and write on Commit statuses, Contents, Issues, Pull requests and Workflows, plus read on Dependabot alerts. The Members permission in that list applies only to an organization.
+- Add the Actions secret `DOCKERHUB_TOKEN`. It is a Docker Hub personal access token of the account `immalik` with the Read & Write scope, and the release workflow pushes and signs the Docker Hub copy with it. Create the public repository `immalik/pykmip` on Docker Hub before the first release, because a push would create it with the default privacy of the account.
+- The Artifact Hub repository `pykmip-oci` lists the chart from `oci://ghcr.io/imusmanmalik/charts/pykmip`. Its repository ID is in `artifacthub-repo.yml`. The chart job pushes that file as the `artifacthub.io` tag, so Artifact Hub labels the chart as from a verified publisher.
 - Turn on "Allow auto-merge" in the repo settings, because Renovate uses GitHub auto-merge.
 - Protect `main` with the required status checks `Lint`, `Test (amd64)` and `Test (arm64)`, and turn on "Require branches to be up to date before merging". Then GitHub holds the second of two automerge PRs until Renovate rebases it with a fresh bump. Require signed commits and linear history, and block force pushes. Renovate commits through the API, so GitHub signs them.
 - Turn on "Do not allow bypassing the above settings" in the same branch protection rule. Without it, the owner token can merge past the required checks.
