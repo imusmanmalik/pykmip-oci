@@ -41,6 +41,8 @@ env:
   SYFT_VERSION: v1.57.2
   BUILDX_VERSION: v0.39.0
   BUILDKIT_IMAGE: moby/buildkit:v0.35.0@sha256:aa632b921ef07411d2cb77292cd34213d4f7b384001d6fceef1e1f25bf9752bb
+  DOCKERHUB_USERNAME: immalik
+  DOCKERHUB_IMAGE: docker.io/immalik/pykmip
 
 jobs:
   versions:
@@ -569,6 +571,91 @@ jobs:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: cosign sign --yes "$CHART_REPOSITORY/pykmip@$DIGEST"
 
+  dockerhub:
+    name: Docker Hub
+    needs:
+      - versions
+      - test
+      - image
+    # A chart-only release runs this job too, so a copy that failed before gets another try.
+    if: >-
+      !cancelled() &&
+      needs.versions.outputs.dry_run != 'true' &&
+      needs.test.result == 'success' &&
+      (needs.versions.outputs.need_image != 'true' || needs.image.result == 'success')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      packages: read
+    env:
+      IMAGE: ${{ needs.versions.outputs.image }}
+      VERSION: ${{ needs.versions.outputs.app_version }}
+      DIGEST: ${{ needs.image.outputs.digest || needs.versions.outputs.published_image_digest }}
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: ${{ env.BUILDX_VERSION }}
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Copy the image to Docker Hub
+        run: |
+          grep -q -x -E 'sha256:[0-9a-f]{64}' <<<"$DIGEST"
+          target=$DOCKERHUB_IMAGE:$VERSION
+
+          # A published tag never changes. Only a "not found" answer means that the tag is free.
+          if published=$(docker buildx imagetools inspect "$target" --format '{{json .Manifest}}' 2>inspect.log); then
+            if [ "$(jq -r .digest <<<"$published")" != "$DIGEST" ]; then
+              echo "::error::$target exists with another digest"
+              exit 1
+            fi
+            echo "$target exists"
+          elif grep -q -i -E 'not found|MANIFEST_UNKNOWN' inspect.log; then
+            docker buildx imagetools create --tag "$target" "$IMAGE@$DIGEST"
+          else
+            cat inspect.log
+            echo "::error::cannot tell whether $target exists"
+            exit 1
+          fi
+
+          # The copy must keep the digest, because the GitHub attestations name the ghcr.io digest.
+          copied=$(docker buildx imagetools inspect "$target" --format '{{json .Manifest}}' | jq -r .digest)
+          if [ "$copied" != "$DIGEST" ]; then
+            echo "::error::$target has digest $copied, not $DIGEST"
+            exit 1
+          fi
+
+      - name: Sign the Docker Hub image
+        run: |
+          # A re-run must not add a second signature.
+          if cosign verify "$DOCKERHUB_IMAGE@$DIGEST" \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null; then
+            echo "$DOCKERHUB_IMAGE@$DIGEST is signed"
+          else
+            cosign sign --yes "$DOCKERHUB_IMAGE@$DIGEST"
+          fi
+
   publish:
     name: Publish
     needs:
@@ -576,13 +663,15 @@ jobs:
       - test
       - image
       - chart
+      - dockerhub
     # Every artifact that this run had to publish must be signed before the tags and the Release.
     if: >-
       !cancelled() &&
       needs.versions.outputs.dry_run != 'true' &&
       needs.test.result == 'success' &&
       (needs.versions.outputs.need_image != 'true' || needs.image.result == 'success') &&
-      (needs.versions.outputs.need_chart != 'true' || needs.chart.result == 'success')
+      (needs.versions.outputs.need_chart != 'true' || needs.chart.result == 'success') &&
+      needs.dockerhub.result == 'success'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -624,6 +713,7 @@ jobs:
           sbom_files=()
           {
             echo "- Image \`$IMAGE:$APP_VERSION\` with digest \`$IMAGE_DIGEST\`"
+            echo "- Docker Hub copy \`$DOCKERHUB_IMAGE:$APP_VERSION\` with the same digest"
             echo "- Chart \`oci://$CHART_REPOSITORY/pykmip\` version \`$CHART_VERSION\` with digest \`$CHART_DIGEST\`"
           } >notes.md
           if [ "$NEED_IMAGE" = true ]; then
