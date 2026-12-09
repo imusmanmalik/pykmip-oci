@@ -96,7 +96,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if kind get clusters 2>/dev/null | grep -q -x "$cluster"; then
+if grep -q -x "$cluster" <<<"$(kind get clusters 2>/dev/null)"; then
   kind get kubeconfig --name "$cluster" >"$KUBECONFIG"
 else
   created_cluster=true

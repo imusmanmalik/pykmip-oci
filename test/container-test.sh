@@ -59,7 +59,7 @@ if ! openssl verify -CAfile "$run_dir/certs/foreign-ca.crt" "$run_dir/certs/fore
   exit 1
 fi
 if ! openssl verify -CAfile "$run_dir/certs/ca.crt" "$run_dir/certs/noeku-client.crt" >/dev/null 2>&1 \
-  || openssl x509 -in "$run_dir/certs/noeku-client.crt" -noout -text | grep -q 'Extended Key Usage'; then
+  || grep -q 'Extended Key Usage' <<<"$(openssl x509 -in "$run_dir/certs/noeku-client.crt" -noout -text)"; then
   echo "FAIL noeku-client.crt must verify against the server CA and have no EKU" >&2
   exit 1
 fi
