@@ -81,7 +81,7 @@
   ],
   "packageRules": [
     {
-      "description": "Image inputs. One PR that also bumps the packaging revision and the chart version, so the merge releases a new image",
+      "description": "Image inputs. One PR that also bumps the packaging revision and the chart version, so the merge releases a new image. Renovate merges it itself, because GitHub auto-merge ignores the renovate/artifacts status of a failed bump",
       "matchFileNames": [
         "Dockerfile",
         "requirements.in",
@@ -91,6 +91,7 @@
       ],
       "groupName": "image dependencies",
       "automerge": true,
+      "platformAutomerge": false,
       "postUpgradeTasks": {
         "commands": [
           "bash hack/bump-version.sh"
@@ -134,6 +135,16 @@
       ],
       "groupName": "ci dependencies",
       "automerge": true
+    },
+    {
+      "description": "Some actions run only in a real release, so no PR check tries a new major version of them",
+      "matchFileNames": [
+        ".github/workflows/**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
     },
     {
       "description": "Renovate runs with the PAT, so its own image never automerges and waits 14 days. timestamp-required holds a version that has no release date",

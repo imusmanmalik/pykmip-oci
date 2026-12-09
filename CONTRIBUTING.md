@@ -47,6 +47,7 @@ test/kind-test.sh pykmip:ci pykmip-test:ci ct
 The lint job runs these, with no cluster.
 
 ```sh
+LC_ALL=C git grep -I -n '[^ -~]'
 hack/check-versions.sh
 bash test/bump-version-test.sh
 hadolint Dockerfile
@@ -54,8 +55,12 @@ shellcheck hack/*.sh test/*.sh
 actionlint
 helm lint --strict charts/pykmip
 ct lint --config ct.yaml --all
+helm template pykmip charts/pykmip --set tls.existingSecret=pykmip-tls | kubeconform -strict -summary
+kubeconform -strict -summary -ignore-filename-pattern 'kustomization\.yaml$' deploy
 helm-docs --chart-search-root charts
 ```
+
+The ASCII check passes when it prints nothing. The workflow also runs kubeconform on the cert-manager and NetworkPolicy variants of the chart.
 
 ## Lock files
 

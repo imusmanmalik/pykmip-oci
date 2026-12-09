@@ -87,7 +87,7 @@ With cert-manager, the chart makes the server certificate itself. The issuer mus
 CHART_VERSION=0.1.0
 
 helm install pykmip oci://ghcr.io/imusmanmalik/charts/pykmip --version "$CHART_VERSION" \
-  --namespace pykmip \
+  --namespace pykmip --create-namespace \
   --set tls.certManager.enabled=true \
   --set tls.certManager.issuerRef.name=my-ca-issuer
 ```
@@ -172,8 +172,8 @@ The image tag is `<upstream version>-<packaging revision>`, starting at `0.11.0-
 
 | Change | Image tag | Chart version | Who bumps |
 |---|---|---|---|
-| Base image digest, apt pin or Python lock | revision + 1, `0.11.0-1` -> `0.11.0-2` | patch, `0.1.0` -> `0.1.1` | Renovate "image dependencies" PR, which runs `bash hack/bump-version.sh` and automerges |
-| GitHub Actions, BuildKit, Dockerfile frontend or cert-manager pin | unchanged | unchanged | Renovate "ci dependencies" PR, automerge with no bump |
+| Base image digest, apt pin or Python lock | revision + 1, `0.11.0-1` -> `0.11.0-2` | patch, `0.1.0` -> `0.1.1` | Renovate "image dependencies" PR, which runs `bash hack/bump-version.sh`. Renovate merges it on its next run once every check is green |
+| GitHub Actions, BuildKit, Dockerfile frontend or cert-manager pin | unchanged | unchanged | Renovate "ci dependencies" PR, automerge with no bump. A major version of an action is merged by hand |
 | Renovate image | unchanged | unchanged | Renovate "renovate image" PR on the 1st of the month for a version at least 14 days old, merged by hand |
 | kind node image digest or patch | unchanged | unchanged | Renovate "kind node image" PR, merged by hand together with `KIND_VERSION` in `.github/workflows/test.yml` |
 | Upstream PyKMIP release | new upstream, revision 1, `0.11.0-2` -> `0.12.0-1` | minor, `0.2.0` -> `0.3.0` | Renovate PR with the bump script, merged by hand after review |
@@ -189,7 +189,7 @@ A made-up timeline shows how the numbers move.
 
 Renovate holds an update for 3 days after its release. The hold needs a release date. PyPI, GitHub and Docker Hub give one. The distroless base on gcr.io and the apt packages have none, so Renovate opens those PRs at once with a warning on the Dependency Dashboard, and the tests are their only gate. A security update skips that hold, because the Renovate default for `vulnerabilityAlerts` sets `minimumReleaseAge` to null, and the OSV alerts use that config. The weekly lock refresh has no release dates to check, so the Renovate workflow sets `UV_EXCLUDE_NEWER` to 3 days for every uv run, and the refresh still waits 3 days. The same variable reaches the uv run of a security PR. So a Python security fix younger than 3 days fails to lock. Wait for it, or regenerate the lock by hand with the uv command in its header and run `bash hack/bump-version.sh` in the same PR. Keep that header line exactly as uv wrote it, because Renovate reads the command from it.
 
-The image dependency branch and the weekly lock refresh both automerge, and both bump the revision from the same base. If both merged as they are, the second would carry the same bump as the first, and the release workflow would find its versions published and ship nothing. Branch protection requires a branch to be up to date before it merges, so GitHub holds the second PR after the first merge. Renovate then rebases it, and the rebase runs the bump again on the new `main`. So the two branches ship two releases, for example `0.11.0-3` and then `0.11.0-4`.
+The image dependency branch and the weekly lock refresh both automerge, and both bump the revision from the same base. If both merged as they are, the second would carry the same bump as the first, and the release workflow would find its versions published and ship nothing. Branch protection requires a branch to be up to date before it merges, so GitHub holds the second PR after the first merge. Renovate then rebases it, and the rebase runs the bump again on the new `main`. So the two branches ship two releases, for example `0.11.0-3` and then `0.11.0-4`. If the bump script fails, Renovate sets its `renovate/artifacts` status to failed and leaves the PR open.
 
 Never use the "Update branch" button on a Renovate PR. It merges `main` into the branch without the bump script, so the PR would carry a stale or missing revision bump. Tick the rebase checkbox in the PR description instead, and Renovate rebuilds the branch and runs the bump again.
 
@@ -199,7 +199,7 @@ The release workflow publishes the image tag from `appVersion` and the chart ver
 
 If a release run fails after a push, use "Re-run failed jobs" on that run. For the image job that works for one day, because the `digest-*` artifacts are kept for one day. After that, the versions job of the next run stops with an error on an image with no signature or no provenance, or on a chart with no signature. The fix is a new packaging revision with `bash hack/bump-version.sh` in a PR, so a fresh build releases. If that error follows a network or registry failure, re-run instead of bumping.
 
-Two failures leave no error for a later run to find, so only a re-run repairs them. One is a failure between the provenance and the SBOM attestations. The other is a failure in the publish job after both artifacts are complete, which leaves the git tags and the GitHub Release missing.
+Two failures leave no error for a later run to find, so only a re-run repairs them. One is a failure between the provenance and the SBOM attestations. The other is a failure in the publish job after both artifacts are complete, which leaves the git tags and the GitHub Release missing. Re-run a failed release before you merge anything else that starts a release, because a newer run sees the complete image and skips its tag and its GitHub Release.
 
 ## Owner setup
 
@@ -230,6 +230,7 @@ test/kind-test.sh pykmip:ci pykmip-test:ci ct
 The checks from the lint workflow run without a cluster.
 
 ```sh
+LC_ALL=C git grep -I -n '[^ -~]'
 hack/check-versions.sh
 bash test/bump-version-test.sh
 hadolint Dockerfile
@@ -237,7 +238,11 @@ shellcheck hack/*.sh test/*.sh
 actionlint
 helm lint --strict charts/pykmip
 ct lint --config ct.yaml --all
+helm template pykmip charts/pykmip --set tls.existingSecret=pykmip-tls | kubeconform -strict -summary
+kubeconform -strict -summary -ignore-filename-pattern 'kustomization\.yaml$' deploy
 helm-docs --chart-search-root charts
 ```
+
+The ASCII check passes when it prints nothing. The workflow also runs kubeconform on the cert-manager and NetworkPolicy variants of the chart.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers commits, lock files and version bumps.
