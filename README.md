@@ -4,12 +4,22 @@
 [![Release](https://github.com/imusmanmalik/pykmip-oci/actions/workflows/release.yml/badge.svg)](https://github.com/imusmanmalik/pykmip-oci/actions/workflows/release.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/imusmanmalik/pykmip-oci/badge)](https://scorecard.dev/viewer/?uri=github.com/imusmanmalik/pykmip-oci)
 [![License](https://img.shields.io/github/license/imusmanmalik/pykmip-oci)](LICENSE)
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/pykmip-oci)](https://artifacthub.io/packages/search?repo=pykmip-oci)
+[![Docker Hub](https://img.shields.io/docker/pulls/immalik/pykmip?label=docker%20hub)](https://hub.docker.com/r/immalik/pykmip)
 
 The upstream [PyKMIP](https://github.com/OpenKMIP/PyKMIP) KMIP server, packaged for test and lab use only. It is not a production key manager. Use it to give something like ceph-csi KMIP encryption a key server in a lab cluster or a CI job, and throw it away afterwards.
 
-From PyKMIP `0.11.0`, with no source patches, the repo builds a multi-arch distroless image `ghcr.io/imusmanmalik/pykmip`, with a copy on Docker Hub as `docker.io/immalik/pykmip`, a Helm chart `oci://ghcr.io/imusmanmalik/charts/pykmip` and plain Kubernetes manifests in `deploy/`. The image runs as UID 65532 on a read-only root filesystem, and the server asks for a client certificate on every connection. Each release is signed with cosign keyless and has SLSA provenance and SBOM attestations. The GitHub Release has the SPDX and CycloneDX SBOM files.
+From PyKMIP `0.11.0`, with no source patches, the repo builds a multi-arch distroless image for amd64 and arm64, a Helm chart and plain Kubernetes manifests. The image runs as UID 65532 on a read-only root filesystem, and the server asks for a client certificate on every connection. Each release is signed with cosign keyless and has SLSA provenance and SBOM attestations. The GitHub Release has the SPDX and CycloneDX SBOM files.
 
 This project is not affiliated with, endorsed by or sponsored by OpenKMIP or the PyKMIP authors. It is Apache-2.0 licensed, and [NOTICE](NOTICE) names the upstream copyright.
+
+## Where to get it
+
+- The image is `ghcr.io/imusmanmalik/pykmip:<tag>`.
+- Docker Hub has the same image as [`immalik/pykmip:<tag>`](https://hub.docker.com/r/immalik/pykmip), with the same digest and its own signature. Use it in place of the GHCR name in any command below.
+- The Helm chart is `oci://ghcr.io/imusmanmalik/charts/pykmip`, also listed on [Artifact Hub](https://artifacthub.io/packages/search?repo=pykmip-oci).
+- The kustomize manifests are in `deploy/`.
+- The [GitHub Releases](https://github.com/imusmanmalik/pykmip-oci/releases) list every image tag and chart version with its digest.
 
 ## What it is not
 
@@ -170,83 +180,4 @@ To pin the chart to the image you checked, install with `--set image.digest="$IM
 
 ## Versioning
 
-The image tag is `<upstream version>-<packaging revision>`, starting at `0.11.0-1`. There is no `latest` tag and no `v` prefix. The chart has its own SemVer, starting at `0.1.0`, because Helm reads `0.11.0-1` as a prerelease and skips it without `--version`. The chart `appVersion` is the image tag, and `charts/pykmip/Chart.yaml` holds both numbers.
-
-| Change | Image tag | Chart version | Who bumps |
-|---|---|---|---|
-| Base image digest, apt pin or Python lock | revision + 1, `0.11.0-1` -> `0.11.0-2` | patch, `0.1.0` -> `0.1.1` | Renovate "image dependencies" PR, which runs `bash hack/bump-version.sh`. Renovate merges it on its next run once every check is green |
-| GitHub Actions, BuildKit, Dockerfile frontend or cert-manager pin | unchanged | unchanged | Renovate "ci dependencies" PR, automerge with no bump. A major version of an action is merged by hand |
-| Renovate image | unchanged | unchanged | Renovate "renovate image" PR on the 1st of the month for a version at least 14 days old, merged by hand |
-| kind node image digest or patch | unchanged | unchanged | Renovate "kind node image" PR, merged by hand together with `KIND_VERSION` in `.github/workflows/test.yml` |
-| Upstream PyKMIP release | new upstream, revision 1, `0.11.0-2` -> `0.12.0-1` | minor, `0.2.0` -> `0.3.0` | Renovate PR with the bump script, merged by hand after review |
-| Chart-only change | unchanged | patch or minor by hand | Human PR that edits `version` in `Chart.yaml` |
-| Hand change to the Dockerfile or `entrypoint.py` | revision + 1 | patch | Human PR that runs `bash hack/bump-version.sh` |
-
-A made-up timeline shows how the numbers move.
-
-- Day 1. The first release is image `0.11.0-1` with chart `0.1.0`.
-- Day 9. Renovate bumps the distroless digest, the PR automerges, and `0.11.0-2` ships with chart `0.1.1`.
-- Day 10. A new chart value lands by hand as chart `0.2.0`, still on image `0.11.0-2`.
-- Day 30. PyKMIP tags `v0.12.0`. Renovate opens a PR with image `0.12.0-1` and chart `0.3.0`, and the owner merges it after a look.
-
-Renovate holds an update for 3 days after its release. The hold needs a release date. PyPI, GitHub and Docker Hub give one. The distroless base on gcr.io and the apt packages have none, so Renovate opens those PRs at once with a warning on the Dependency Dashboard, and the tests are their only gate. A security update skips that hold, because the Renovate default for `vulnerabilityAlerts` sets `minimumReleaseAge` to null, and the OSV alerts use that config. The weekly lock refresh has no release dates to check, so the Renovate workflow sets `UV_EXCLUDE_NEWER` to 3 days for every uv run, and the refresh still waits 3 days. The same variable reaches the uv run of a security PR. So a Python security fix younger than 3 days fails to lock. Wait for it, or regenerate the lock by hand with the uv command in its header and run `bash hack/bump-version.sh` in the same PR. Keep that header line exactly as uv wrote it, because Renovate reads the command from it.
-
-The image dependency branch and the weekly lock refresh both automerge, and both bump the revision from the same base. If both merged as they are, the second would carry the same bump as the first, and the release workflow would find its versions published and ship nothing. Branch protection requires a branch to be up to date before it merges, so GitHub holds the second PR after the first merge. Renovate then rebases it, and the rebase runs the bump again on the new `main`. So the two branches ship two releases, for example `0.11.0-3` and then `0.11.0-4`. If the bump script fails, Renovate sets its `renovate/artifacts` status to failed and leaves the PR open.
-
-Never use the "Update branch" button on a Renovate PR. It merges `main` into the branch without the bump script, so the PR would carry a stale or missing revision bump. Tick the rebase checkbox in the PR description instead, and Renovate rebuilds the branch and runs the bump again.
-
-## Release and recovery
-
-The release workflow publishes the image tag from `appVersion` and the chart version from `charts/pykmip/Chart.yaml`, each only when the registry does not have it yet. A merge to `main` starts it only when `Chart.yaml`, the Dockerfile, a lock file or `entrypoint.py` changed. A run on versions that are published and complete does nothing. A published tag never moves and is never signed later. The cosign identity is `.github/workflows/release.yml` at `refs/heads/main`, so a release from any other ref fails.
-
-If a release run fails after a push, use "Re-run failed jobs" on that run. For the image job that works for one day, because the `digest-*` artifacts are kept for one day. After that, the versions job of the next run stops with an error on an image with no signature or no provenance, or on a chart with no signature. The fix is a new packaging revision with `bash hack/bump-version.sh` in a PR, so a fresh build releases. If that error follows a network or registry failure, re-run instead of bumping.
-
-Two failures leave no error for a later run to find, so only a re-run repairs them. One is a failure between the provenance and the SBOM attestations. The other is a failure in the publish job after both artifacts are complete, which leaves the git tags and the GitHub Release missing. A failed Docker Hub job also holds back the tags and the GitHub Release. Its re-run needs no artifact, so it works at any time. Re-run a failed release before you merge anything else that starts a release, because a newer run sees the complete image and skips its tag and its GitHub Release.
-
-## Owner setup
-
-These settings live in GitHub, not in the repo.
-
-- Add the Actions secret `RENOVATE_TOKEN`. It must be a fine-grained personal access token with repository access limited to this one repo, because a merge made with `GITHUB_TOKEN` does not start the release workflow. A token limited to one repo cannot touch the other repos of the account. The [Renovate GitHub platform docs](https://docs.renovatebot.com/modules/platform/github/) list the permissions of a fine-grained token. They are read and write on Commit statuses, Contents, Issues, Pull requests and Workflows, plus read on Dependabot alerts. The Members permission in that list applies only to an organization.
-- Add the Actions secret `DOCKERHUB_TOKEN`. It is a Docker Hub personal access token of the account `immalik` with the Read & Write scope, and the release workflow pushes and signs the Docker Hub copy with it. Create the public repository `immalik/pykmip` on Docker Hub before the first release, because a push would create it with the default privacy of the account.
-- The Artifact Hub repository `pykmip-oci` lists the chart from `oci://ghcr.io/imusmanmalik/charts/pykmip`. Its repository ID is in `artifacthub-repo.yml`. The chart job pushes that file as the `artifacthub.io` tag, so Artifact Hub labels the chart as from a verified publisher.
-- Turn on "Allow auto-merge" in the repo settings, because Renovate uses GitHub auto-merge.
-- Protect `main` with the required status checks `Lint`, `Test (amd64)` and `Test (arm64)`, and turn on "Require branches to be up to date before merging". Then GitHub holds the second of two automerge PRs until Renovate rebases it with a fresh bump. Require signed commits and linear history, and block force pushes. Renovate commits through the API, so GitHub signs them.
-- Turn on "Do not allow bypassing the above settings" in the same branch protection rule. Without it, the owner token can merge past the required checks.
-- After the first release, set the GHCR packages `pykmip` and `charts/pykmip` to public. GHCR creates them private, and the dry-run packages can stay that way.
-- Turn on private vulnerability reporting under the repo's code security settings, so [SECURITY.md](SECURITY.md) works.
-
-## Run the tests locally
-
-You need docker with buildx, plus kind, kubectl and helm for the kind tests, and chart-testing for the `ct` mode. The kind test makes its own cluster and kubeconfig, so your current context stays as it is.
-
-```sh
-docker buildx build --load --target runtime --tag pykmip:ci .
-docker buildx build --load --target test --tag pykmip-test:ci .
-
-test/image-test.sh pykmip:ci
-test/container-test.sh pykmip:ci pykmip-test:ci
-test/kind-test.sh pykmip:ci pykmip-test:ci chart
-test/kind-test.sh pykmip:ci pykmip-test:ci deploy
-test/kind-test.sh pykmip:ci pykmip-test:ci ct
-```
-
-The checks from the lint workflow run without a cluster.
-
-```sh
-LC_ALL=C git grep -I -n '[^ -~]'
-hack/check-versions.sh
-bash test/bump-version-test.sh
-hadolint Dockerfile
-shellcheck hack/*.sh test/*.sh
-actionlint
-helm lint --strict charts/pykmip
-ct lint --config ct.yaml --all
-helm template pykmip charts/pykmip --set tls.existingSecret=pykmip-tls | kubeconform -strict -summary
-kubeconform -strict -summary -ignore-filename-pattern 'kustomization\.yaml$' deploy
-helm-docs --chart-search-root charts
-```
-
-The ASCII check passes when it prints nothing. The workflow also runs kubeconform on the cert-manager and NetworkPolicy variants of the chart.
-
-[CONTRIBUTING.md](CONTRIBUTING.md) covers commits, lock files and version bumps.
+The image tag is `<upstream version>-<packaging revision>`, starting at `0.11.0-1`. There is no `latest` tag and no `v` prefix. The chart has its own SemVer, starting at `0.1.0`, because Helm reads `0.11.0-1` as a prerelease and skips it without `--version`. The chart `appVersion` is the image tag, and `charts/pykmip/Chart.yaml` holds both numbers. [CONTRIBUTING.md](CONTRIBUTING.md) explains when each number changes, how releases run, and the maintainer setup.
