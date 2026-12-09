@@ -58,14 +58,14 @@
     },
     {
       "customType": "regex",
-      "description": "Renovate image of the Renovate workflow, as version@digest",
+      "description": "Renovate image of the Renovate workflow, as version@digest. Looked up on Docker Hub, because ghcr.io gives no release dates. Both registries serve the same digest",
       "managerFilePatterns": [
         "/^\\.github/workflows/renovate\\.yml$/"
       ],
       "matchStrings": [
         "renovate-version: (?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
-      "depNameTemplate": "ghcr.io/renovatebot/renovate",
+      "depNameTemplate": "renovate/renovate",
       "datasourceTemplate": "docker"
     },
     {
@@ -134,6 +134,22 @@
       ],
       "groupName": "ci dependencies",
       "automerge": true
+    },
+    {
+      "description": "Renovate runs with the PAT, so its own image never automerges and waits 14 days. timestamp-required holds a version that has no release date",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "renovate/renovate"
+      ],
+      "groupName": "renovate image",
+      "automerge": false,
+      "minimumReleaseAge": "14 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "schedule": [
+        "* * 1 * *"
+      ]
     },
     {
       "description": "The kind node image must move together with KIND_VERSION in the test workflow, and Renovate does not track that variable. So it gets its own branch and a person merges it",

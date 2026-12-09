@@ -34,7 +34,19 @@ expect_equal() {
   fi
 }
 
+dockerfile_arg() {
+  sed -n "s/^ARG $2=//p" "$1/Dockerfile"
+}
+
+# url_sha256 <commit>. The stub prints its last argument, the URL, so the hash proves which URL the script asked for.
+url_sha256() {
+  local sha256
+  sha256=$(printf '%s' "https://github.com/OpenKMIP/PyKMIP/archive/$1.tar.gz" | sha256sum)
+  echo "${sha256%% *}"
+}
+
 # Each case starts from the tracked versions, 0.11.0-1 and 0.1.0 with PyKMIP 0.11.0, and the deploy tag 0.11.0-1.
+# The copy is a git repo with that state in HEAD, and PYKMIP_SHA256 is the stub hash of the tracked commit.
 new_copy() {
   local copy_dir=$work_dir/$1
   mkdir -p "$copy_dir/charts/pykmip" "$copy_dir/deploy" "$copy_dir/hack"
@@ -50,6 +62,13 @@ new_copy() {
   sed -e 's|^\( *image: ghcr\.io/imusmanmalik/pykmip:\).*|\10.11.0-1|' \
     "$copy_dir/$deploy_file" >"$copy_dir/$deploy_file.new"
   mv "$copy_dir/$deploy_file.new" "$copy_dir/$deploy_file"
+  local tracked_sha256
+  tracked_sha256=$(url_sha256 "$(dockerfile_arg "$copy_dir" PYKMIP_COMMIT)")
+  sed -e "s/^ARG PYKMIP_SHA256=.*/ARG PYKMIP_SHA256=$tracked_sha256/" "$copy_dir/Dockerfile" >"$copy_dir/Dockerfile.new"
+  mv "$copy_dir/Dockerfile.new" "$copy_dir/Dockerfile"
+  git -C "$copy_dir" init -q
+  git -C "$copy_dir" add -A
+  git -C "$copy_dir" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -m base
   echo "$copy_dir"
 }
 
@@ -61,19 +80,8 @@ chart_field() {
   sed -n "s/^$2: //p" "$1/$chart_file"
 }
 
-dockerfile_arg() {
-  sed -n "s/^ARG $2=//p" "$1/Dockerfile"
-}
-
 deploy_tag() {
   sed -n 's|^ *image: ghcr\.io/imusmanmalik/pykmip:||p' "$1/$deploy_file"
-}
-
-# url_sha256 <commit>. The stub prints its last argument, the URL, so the hash proves which URL the script asked for.
-url_sha256() {
-  local sha256
-  sha256=$(printf '%s' "https://github.com/OpenKMIP/PyKMIP/archive/$1.tar.gz" | sha256sum)
-  echo "${sha256%% *}"
 }
 
 revision_dir=$(new_copy revision)
@@ -152,6 +160,17 @@ expect_equal "failed download keeps appVersion" '"0.11.0-1"' "$(chart_field "$fa
 expect_equal "failed download keeps chart version" "0.1.0" "$(chart_field "$failed_dir" version)"
 expect_equal "failed download keeps deploy image tag" "0.11.0-1" "$(deploy_tag "$failed_dir")"
 expect_equal "failed download keeps PYKMIP_SHA256" "$sha256_before" "$(dockerfile_arg "$failed_dir" PYKMIP_SHA256)"
+
+# The same commit as HEAD with a different tarball must stop the script before it writes any file.
+changed_dir=$(new_copy changed-tarball)
+sha256_before=$(dockerfile_arg "$changed_dir" PYKMIP_SHA256)
+if BUMP_TARBALL_CMD="printf changed-%s" run_bump "$changed_dir" 2>/dev/null; then
+  fail "bump with a changed tarball for the same commit exits 0"
+else
+  pass "bump with a changed tarball for the same commit exits with an error"
+fi
+expect_equal "changed tarball keeps appVersion" '"0.11.0-1"' "$(chart_field "$changed_dir" appVersion)"
+expect_equal "changed tarball keeps PYKMIP_SHA256" "$sha256_before" "$(dockerfile_arg "$changed_dir" PYKMIP_SHA256)"
 
 if [ "$failures" -ne 0 ]; then
   echo "FAIL $failures check(s) failed" >&2

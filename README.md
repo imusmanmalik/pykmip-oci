@@ -173,7 +173,8 @@ The image tag is `<upstream version>-<packaging revision>`, starting at `0.11.0-
 | Change | Image tag | Chart version | Who bumps |
 |---|---|---|---|
 | Base image digest, apt pin or Python lock | revision + 1, `0.11.0-1` -> `0.11.0-2` | patch, `0.1.0` -> `0.1.1` | Renovate "image dependencies" PR, which runs `bash hack/bump-version.sh` and automerges |
-| GitHub Actions, BuildKit, Renovate image, Dockerfile frontend or cert-manager pin | unchanged | unchanged | Renovate "ci dependencies" PR, automerge with no bump |
+| GitHub Actions, BuildKit, Dockerfile frontend or cert-manager pin | unchanged | unchanged | Renovate "ci dependencies" PR, automerge with no bump |
+| Renovate image | unchanged | unchanged | Renovate "renovate image" PR on the 1st of the month for a version at least 14 days old, merged by hand |
 | kind node image digest or patch | unchanged | unchanged | Renovate "kind node image" PR, merged by hand together with `KIND_VERSION` in `.github/workflows/test.yml` |
 | Upstream PyKMIP release | new upstream, revision 1, `0.11.0-2` -> `0.12.0-1` | minor, `0.2.0` -> `0.3.0` | Renovate PR with the bump script, merged by hand after review |
 | Chart-only change | unchanged | patch or minor by hand | Human PR that edits `version` in `Chart.yaml` |
@@ -186,9 +187,11 @@ A made-up timeline shows how the numbers move.
 - Day 10. A new chart value lands by hand as chart `0.2.0`, still on image `0.11.0-2`.
 - Day 30. PyKMIP tags `v0.12.0`. Renovate opens a PR with image `0.12.0-1` and chart `0.3.0`, and the owner merges it after a look.
 
-Renovate holds an update for 3 days after its release. A security update skips that hold, because the Renovate default for `vulnerabilityAlerts` sets `minimumReleaseAge` to null, and the OSV alerts use that config. The weekly lock refresh has no release dates to check, so the Renovate workflow sets `UV_EXCLUDE_NEWER` to 3 days for every uv run, and the refresh still waits 3 days. The same variable reaches the uv run of a security PR. So a Python security fix younger than 3 days fails to lock. Wait for it, or regenerate the lock by hand with the uv command in its header and run `bash hack/bump-version.sh` in the same PR. Keep that header line exactly as uv wrote it, because Renovate reads the command from it.
+Renovate holds an update for 3 days after its release. The hold needs a release date. PyPI, GitHub and Docker Hub give one. The distroless base on gcr.io and the apt packages have none, so Renovate opens those PRs at once with a warning on the Dependency Dashboard, and the tests are their only gate. A security update skips that hold, because the Renovate default for `vulnerabilityAlerts` sets `minimumReleaseAge` to null, and the OSV alerts use that config. The weekly lock refresh has no release dates to check, so the Renovate workflow sets `UV_EXCLUDE_NEWER` to 3 days for every uv run, and the refresh still waits 3 days. The same variable reaches the uv run of a security PR. So a Python security fix younger than 3 days fails to lock. Wait for it, or regenerate the lock by hand with the uv command in its header and run `bash hack/bump-version.sh` in the same PR. Keep that header line exactly as uv wrote it, because Renovate reads the command from it.
 
 The image dependency branch and the weekly lock refresh both automerge, and both bump the revision from the same base. If both merged as they are, the second would carry the same bump as the first, and the release workflow would find its versions published and ship nothing. Branch protection requires a branch to be up to date before it merges, so GitHub holds the second PR after the first merge. Renovate then rebases it, and the rebase runs the bump again on the new `main`. So the two branches ship two releases, for example `0.11.0-3` and then `0.11.0-4`.
+
+Never use the "Update branch" button on a Renovate PR. It merges `main` into the branch without the bump script, so the PR would carry a stale or missing revision bump. Tick the rebase checkbox in the PR description instead, and Renovate rebuilds the branch and runs the bump again.
 
 ## Release and recovery
 

@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Run from the repo root. A new PYKMIP_VERSION in the Dockerfile starts revision 1 and bumps the
 # chart minor version. Any other run bumps the packaging revision and the chart patch version.
-# Every run sets PYKMIP_SHA256 from the tarball of PYKMIP_COMMIT, so a commit-only change gets its hash.
+# Every run hashes the tarball of PYKMIP_COMMIT. A commit that differs from HEAD gets the new hash.
+# A commit that matches HEAD must keep its hash, so a changed tarball fails the run instead of being trusted.
 # The image tag in deploy/deployment.yaml follows appVersion.
 # BUMP_TARBALL_CMD replaces the download command. It gets the URL as its last argument and
 # writes the tarball to stdout.
@@ -37,7 +38,7 @@ only_line() {
 
 pykmip_version=$(only_line "$dockerfile" 's/^ARG PYKMIP_VERSION=//p' "ARG PYKMIP_VERSION")
 pykmip_commit=$(only_line "$dockerfile" 's/^ARG PYKMIP_COMMIT=//p' "ARG PYKMIP_COMMIT")
-only_line "$dockerfile" 's/^ARG PYKMIP_SHA256=//p' "ARG PYKMIP_SHA256" >/dev/null
+pykmip_sha256=$(only_line "$dockerfile" 's/^ARG PYKMIP_SHA256=//p' "ARG PYKMIP_SHA256")
 app_version=$(only_line "$chart_file" 's/^appVersion: "\(.*\)"$/\1/p' "quoted appVersion")
 chart_version=$(only_line "$chart_file" 's/^version: //p' "version")
 only_line "$deploy_file" 's|^ *image: ghcr\.io/imusmanmalik/pykmip:||p' "pykmip image" >/dev/null
@@ -84,6 +85,13 @@ read -r -a tarball_cmd <<<"${BUMP_TARBALL_CMD:-curl -fsSL --retry 3 --retry-all-
 # pipefail stops the script here on a failed download, before any file changes.
 tarball_sha256=$("${tarball_cmd[@]}" "$tarball_url" | sha256sum)
 tarball_sha256=${tarball_sha256%% *}
+head_commit=$(git show "HEAD:$dockerfile" | sed -n 's/^ARG PYKMIP_COMMIT=//p')
+if [ "$pykmip_commit" = "$head_commit" ] && [ "$tarball_sha256" != "$pykmip_sha256" ]; then
+  echo "FAIL the tarball of PYKMIP_COMMIT $pykmip_commit hashes to $tarball_sha256, not to PYKMIP_SHA256 $pykmip_sha256" >&2
+  echo "     The commit is the same as in HEAD, so its tarball must not change. Check the tarball by hand." >&2
+  echo "     If PYKMIP_COMMIT changed in an earlier commit of this branch, set PYKMIP_SHA256 by hand after that check." >&2
+  exit 1
+fi
 rewrite "$dockerfile" "s/^ARG PYKMIP_SHA256=.*/ARG PYKMIP_SHA256=$tarball_sha256/"
 echo "ok   PYKMIP_SHA256 $tarball_sha256 from $tarball_url"
 
