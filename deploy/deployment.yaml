@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: pykmip
-          image: ghcr.io/imusmanmalik/pykmip:0.11.0-1
+          image: ghcr.io/imusmanmalik/pykmip:0.11.0-2
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

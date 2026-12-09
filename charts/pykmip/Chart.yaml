@@ -2,8 +2,8 @@ apiVersion: v2
 name: pykmip
 description: PyKMIP KMIP server for lab and test use
 type: application
-version: 0.1.0
-appVersion: "0.11.0-1"
+version: 0.1.1
+appVersion: "0.11.0-2"
 kubeVersion: ">=1.29.0-0"
 home: https://github.com/imusmanmalik/pykmip-oci
 sources:
