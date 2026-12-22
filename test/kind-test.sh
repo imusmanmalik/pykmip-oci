@@ -31,7 +31,7 @@ grace_seconds=15
 # The kubelet sends SIGKILL at the end of the grace period, so a deletion this slow was not a clean stop.
 delete_limit_seconds=20
 # renovate: datasource=github-releases depName=cert-manager/cert-manager
-cert_manager_version=v1.21.3
+cert_manager_version=v1.22.0
 cluster_issuer=pykmip-test-ca
 cert_manager_manifest=https://github.com/cert-manager/cert-manager/releases/download/$cert_manager_version/cert-manager.yaml
 failures=0
